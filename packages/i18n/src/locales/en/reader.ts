@@ -102,6 +102,12 @@ export default {
 		toastArchived: "Finished and archived",
 		toastFinished: "Marked as finished",
 	},
+	feedOffer: {
+		/** After the article: the site it comes from has a feed. <follow> is the button that follows it. */
+		hasFeed: "{{site}} has a feed. <follow>Follow</follow>",
+		/** Once followed. <posts> links to the Feed page. */
+		following: "Following {{site}} · <posts>See posts</posts>",
+	},
 	prefs: {
 		title: "Reading preferences",
 		font: "Font",

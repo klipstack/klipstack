@@ -1,6 +1,7 @@
 import {
 	and,
 	db,
+	type Document,
 	eq,
 	feedItemDismissals,
 	feedItems,
@@ -23,7 +24,7 @@ import {
 } from "@klipstack/extract"
 import { enqueue, QUEUES } from "@klipstack/queue"
 import { AppError } from "~/lib/app-error"
-import { checkFeeds, countRefusal, feedsLeft } from "~/lib/limits.server"
+import { checkFeeds, countRefusal, feedsLeft, mayAdd } from "~/lib/limits.server"
 
 /** Consecutive failed fetches after which a feed shows as not updating (about half a day). */
 export const FEED_TROUBLE_AFTER = 3
@@ -126,6 +127,48 @@ export async function subscribe(userId: string, input: string): Promise<Subscrib
 		)?.id
 	if (!subscriptionId) throw new Error("subscription insert returned nothing")
 	return { kind: "subscribed", subscriptionId, title: feedTitle(feed), existing: !created }
+}
+
+/** An address without its scheme and `www.`, ending in `/`: what a site's address prefixes. */
+const siteKey = (url: string) =>
+	`${url
+		.toLowerCase()
+		.replace(/^https?:\/\/(www\.)?/, "")
+		.replace(/[?#].*$/, "")
+		.replace(/\/+$/, "")}/`
+
+/**
+ * The feed an article's page announces, for the reader to offer following it. Null when the page
+ * announced none, the article was saved from a feed, the account may not add anything (lapsed), or
+ * the user follows the site already: that feed, or one whose site holds the article. (A feed is
+ * stored at the address it redirects to, so the announced one alone may not find it.)
+ */
+export async function feedToOffer(
+	userId: string,
+	doc: Pick<Document, "feedUrl" | "captureSource" | "sourceUrl" | "canonicalUrl">,
+): Promise<string | null> {
+	if (!doc.feedUrl || doc.captureSource === "feed") return null
+	let hash: string
+	try {
+		hash = urlHash(normalizeUrl(doc.feedUrl))
+	} catch {
+		return null
+	}
+	const article = siteKey(doc.canonicalUrl ?? doc.sourceUrl)
+	const feedSite = sql`regexp_replace(regexp_replace(regexp_replace(lower(${feeds.siteUrl}), '^https?://(www\.)?', ''), '[?#].*$', ''), '/+$', '') || '/'`
+	const [followed] = await db
+		.select({ id: subscriptions.id })
+		.from(subscriptions)
+		.innerJoin(feeds, eq(feeds.id, subscriptions.feedId))
+		.where(
+			and(
+				eq(subscriptions.userId, userId),
+				sql`(${feeds.urlHash} = ${hash} or starts_with(${article}, ${feedSite}))`,
+			),
+		)
+		.limit(1)
+	if (followed) return null
+	return (await mayAdd(userId)) ? doc.feedUrl : null
 }
 
 export interface OpmlImportResult {

@@ -1,3 +1,5 @@
+import { siteFeedUrl } from "./feeds"
+
 export interface PageMetadata {
 	title: string | null
 	author: string | null
@@ -11,6 +13,8 @@ export interface PageMetadata {
 	publishedAt: Date | null
 	leadImageUrl: string | null
 	canonicalUrl: string | null
+	/** The feed the page announces for its site (`<link rel="alternate">`), not one of comments. */
+	feedUrl: string | null
 }
 
 function meta(doc: Document, ...names: string[]): string | null {
@@ -228,5 +232,6 @@ export function extractMetadata(doc: Document, url: string): PageMetadata {
 		publishedAt,
 		leadImageUrl,
 		canonicalUrl,
+		feedUrl: siteFeedUrl(doc, url),
 	}
 }

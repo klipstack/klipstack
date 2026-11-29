@@ -1279,6 +1279,7 @@ describe("writes", () => {
 				publishedAt: null,
 				leadImageUrl: null,
 				canonicalUrl: null,
+				feedUrl: null,
 			},
 			extractor: { name: "test", version: "0" },
 			minWords: 1,

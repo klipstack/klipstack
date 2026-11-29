@@ -37,6 +37,24 @@ describe("extractArticle", () => {
 		expect(lines[0]).toMatch(/^\[extract\] broken failed on example\.com: TypeError\n {4}at /)
 		expect(lines[0]).not.toContain("secret")
 	})
+
+	it("keeps the site's feed the page announces, never its comments feed", async () => {
+		const feedOf = async (head: string) =>
+			(
+				await extractArticle({
+					html: `<!doctype html><head><title>Post</title>${head}</head><body>${prose}</body>`,
+					url: "https://blog.example.com/2026/post",
+				})
+			).feedUrl
+		const comments = `<link rel="alternate" type="application/rss+xml" title="Comments" href="/comments/feed">`
+		expect(
+			await feedOf(
+				`${comments}<link rel="alternate" type="application/atom+xml" href="../feed.atom">`,
+			),
+		).toBe("https://blog.example.com/feed.atom")
+		expect(await feedOf(comments)).toBeNull()
+		expect(await feedOf("")).toBeNull()
+	})
 })
 
 describe("extractCapture", () => {

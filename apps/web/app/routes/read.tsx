@@ -32,6 +32,7 @@ import { openArticle } from "~/commands/articles.server"
 import { failureKey, safeHost } from "~/components/document-card"
 import { EditableTitle } from "~/components/editable-title"
 import { ErrorContent } from "~/components/error-content"
+import { FeedOffer } from "~/components/feed-offer"
 import { tiltFor } from "~/components/post-it"
 import { ReadStamp } from "~/components/read-stamp"
 import { ReaderArticle } from "~/components/reader-article"
@@ -66,7 +67,7 @@ import { BULK_ACTION } from "~/lib/bulk-actions"
 import { useCommands } from "~/lib/commands"
 import { copyLink } from "~/lib/copy-link"
 import { formatDay, timeZoneFromCookie } from "~/lib/date-groups"
-import { hasFeature } from "~/lib/features.server"
+import { feedsOn, hasFeature } from "~/lib/features.server"
 import { supportsHighlightApi } from "~/lib/highlights.client"
 import { getLocale } from "~/lib/i18n.server"
 import { languageName } from "~/lib/languages"
@@ -87,6 +88,7 @@ import { showToast } from "~/lib/toast"
 import { cn } from "~/lib/utils"
 import { getBrief, listDocumentThreads } from "~/services/ai-threads.server"
 import { getDocumentForReader, joinedArticleId, savedLinksIn } from "~/services/documents.server"
+import { feedToOffer } from "~/services/feeds.server"
 import { listDocumentHighlights } from "~/services/highlights.server"
 import { linkTargetStatus, listBacklinks, listContentLinks } from "~/services/links.server"
 import { type ReaderTopics, readerTopics } from "~/services/topics.server"
@@ -174,11 +176,13 @@ export async function loader({ context, request, params }: Route.LoaderArgs) {
 	const topicsShown =
 		readable && !warming && topicModels.available && (await hasFeature(user.id, "topics"))
 	const noTopics: ReaderTopics = { topics: [], shelf: null }
-	const [linkTargets, backlinks, contentLinks, topics] = await Promise.all([
+	const [linkTargets, backlinks, contentLinks, topics, feedOffer] = await Promise.all([
 		linkTargetStatus(user.id, linked),
 		listBacklinks(user.id, params.id),
 		listContentLinks(user.id, params.id),
 		topicsShown ? readerTopics(user.id, params.id) : noTopics,
+		// Following the site's feed, after the article: with feeds on, and not for an offline copy.
+		readable && !warming && (await feedsOn(user.id)) ? feedToOffer(user.id, result.document) : null,
 	])
 	// Asking more: not turned off in Settings → Features. Off, the answers kept still show.
 	const asking = aiEnabled && resolvePrefs(user.prefs).ai !== "off"
@@ -218,6 +222,7 @@ export async function loader({ context, request, params }: Route.LoaderArgs) {
 		backlinks,
 		contentLinks,
 		topics,
+		feedOffer,
 		translation: translation ? { ...translation, available: translating, viewingOriginal } : null,
 	}
 }
@@ -262,6 +267,8 @@ export function shouldRevalidate({
 		const path = new URL(formAction, currentUrl).pathname
 		const own = `/documents/${currentParams.id}`
 		if (path === `${own}/state` && SHOWN_STATE.has(intent)) return false
+		// Following the site's feed from the end of the article: the line there says so.
+		if (path === "/feed" && intent === "subscribe") return false
 		if (path === `${own}/highlights`) {
 			if (SHOWN_HIGHLIGHT.has(intent) || (intent === "update" && !("note" in body))) return false
 		}
@@ -681,6 +688,10 @@ function Reader({ loaderData }: Route.ComponentProps) {
 								onKeep={ending.keep}
 								onFinish={ending.finish}
 								back={back}
+							/>
+							<FeedOffer
+								url={loaderData.feedOffer}
+								site={doc.siteName ?? safeHost(doc.sourceUrl)}
 							/>
 							<TopicShelf shelf={loaderData.topics.shelf} from={back.to} />
 						</>

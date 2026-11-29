@@ -140,7 +140,12 @@ export interface FeedLink {
 
 /** Feeds a page advertises with `<link rel="alternate">`, comment feeds last. */
 export function discoverFeedLinks(html: string, pageUrl: string): FeedLink[] {
-	const { document } = new JSDOM(html).window
+	return feedLinksIn(new JSDOM(html).window.document, pageUrl)
+}
+
+const isComments = (l: FeedLink) => /comment/i.test(`${l.title ?? ""} ${l.url}`)
+
+function feedLinksIn(document: Document, pageUrl: string): FeedLink[] {
 	const seen = new Set<string>()
 	const links: FeedLink[] = []
 	for (const el of document.querySelectorAll("link[rel~='alternate'][href]")) {
@@ -151,8 +156,12 @@ export function discoverFeedLinks(html: string, pageUrl: string): FeedLink[] {
 		seen.add(url)
 		links.push({ url, title: el.getAttribute("title")?.trim() || null })
 	}
-	const isComments = (l: FeedLink) => /comment/i.test(`${l.title ?? ""} ${l.url}`)
 	return [...links.filter((l) => !isComments(l)), ...links.filter(isComments)]
+}
+
+/** The site's feed, as the page announces it: its first feed that is not of comments. */
+export function siteFeedUrl(document: Document, pageUrl: string): string | null {
+	return feedLinksIn(document, pageUrl).find((l) => !isComments(l))?.url ?? null
 }
 
 /** Most `<a>` links tried as feeds when a page advertises none with `<link>`. */

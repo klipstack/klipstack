@@ -128,6 +128,7 @@ describe("sharedLink", () => {
 			publishedAt: null,
 			leadImageUrl: null,
 			canonicalUrl: null,
+			feedUrl: null,
 		}
 		const extractor = { name: "test", version: "1" }
 		const post = finishArticle({ html, fields, extractor, type: "post", minWords: 1 })

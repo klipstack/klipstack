@@ -218,6 +218,22 @@ describe("handleExtract", () => {
 		expect(notify).toHaveBeenCalledWith(expect.objectContaining({ kind: "ready" }))
 	})
 
+	it("keeps the feed the newest capture announces, and forgets one it no longer does", async () => {
+		const doc = await saved("With a feed")
+		await capture(
+			doc.id,
+			"With a feed",
+			new Date(Date.now() + 1000),
+			`<link rel="alternate" type="application/rss+xml" href="/feed.xml">`,
+		)
+		await handleExtract(job(doc.id))
+		expect((await docOf(doc.id))?.feedUrl).toBe("https://example.com/feed.xml")
+
+		await capture(doc.id, "With a feed", new Date(Date.now() + 2000))
+		await handleExtract(job(doc.id))
+		expect((await docOf(doc.id))?.feedUrl).toBeNull()
+	})
+
 	it("indexes the exact words and their variants for search", async () => {
 		const doc = await saved("Búsqueda")
 		await handleExtract(job(doc.id))

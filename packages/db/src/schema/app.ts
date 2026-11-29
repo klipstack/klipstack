@@ -54,6 +54,8 @@ export const documents = pgTable(
 		 */
 		fetchUrl: text("fetch_url"),
 		canonicalUrl: text("canonical_url"),
+		/** The feed its page announces, as extraction last found it: the reader offers to follow it. */
+		feedUrl: text("feed_url"),
 		urlHash: text("url_hash").notNull(),
 		title: text("title"),
 		/** Set by the user; extraction then leaves `title` alone. */
