@@ -1,5 +1,6 @@
 import { type FeedPage, getFeed as getFeedEndpoint } from "@klipstack/api-contract"
 import {
+	accountBilling,
 	db,
 	documents,
 	eq,
@@ -14,10 +15,12 @@ import { urlHash } from "@klipstack/extract"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { feed as getFeed } from "~/api/handlers/library.server"
 import { saveFeedItem } from "~/commands/saving.server"
+import { env } from "~/lib/env.server"
 import {
 	countNewFeedItems,
 	dismissFeedItem,
 	type FeedItemCursor,
+	feedToOffer,
 	listFeedPage,
 	markFeedViewed,
 	markFeedItemViewed,
@@ -380,5 +383,91 @@ describe("a long feed", () => {
 		await expect(
 			call({ feed: "00000000-0000-7000-8000-000000000000", cursor: next }),
 		).rejects.toMatchObject({ code: "invalid_request" })
+	})
+})
+
+describe("feedToOffer", () => {
+	const readerId = `test-feeds-offer-${stamp}`
+	const site = `https://offer-site-${stamp}.example.com`
+	/** An article from `site` (or another page), announcing `feedUrl`. */
+	const article = (feedUrl: string | null, sourceUrl = `${site}/2026/a-post`) => ({
+		feedUrl,
+		captureSource: "web" as const,
+		sourceUrl,
+		canonicalUrl: null,
+	})
+	beforeAll(async () => {
+		await db
+			.insert(userTable)
+			.values({ id: readerId, name: "Offer", email: `${readerId}@example.com` })
+	})
+	afterAll(async () => {
+		await db.delete(userTable).where(eq(userTable.id, readerId))
+		await db.delete(feeds).where(eq(feeds.siteUrl, `${site.replace("https://", "https://www.")}/`))
+	})
+
+	it("offers the feed a page announces until the reader follows it", async () => {
+		// Written as the page did, not as the feed is stored: the same feed all the same.
+		const announced = feedUrl.replace("https://feeds-test", "https://FEEDS-TEST")
+		const offered = article(announced, "https://elsewhere.example.com/post")
+		expect(await feedToOffer(readerId, offered)).toBe(announced)
+		// Another user following it changes nothing for this one.
+		await subscribe(otherId, feedUrl)
+		expect(await feedToOffer(readerId, offered)).toBe(announced)
+
+		await subscribe(readerId, feedUrl)
+		expect(await feedToOffer(readerId, offered)).toBeNull()
+	})
+
+	it("offers nothing once the reader follows the site, at the address its feed redirected to", async () => {
+		// Following `http://…/feed` stored the feed where it led, with the site it names.
+		const landed = `https://feeds.example.com/offer-site-${stamp}`
+		const [moved] = await db
+			.insert(feeds)
+			.values({
+				url: landed,
+				urlHash: urlHash(landed),
+				title: "Moved",
+				siteUrl: `${site.replace("https://", "https://www.")}/`,
+			})
+			.returning({ id: feeds.id })
+		const announced = `${site.replace("https://", "http://")}/feed`
+		expect(await feedToOffer(readerId, article(announced))).toBe(announced)
+		await db.insert(subscriptions).values({ userId: readerId, feedId: moved!.id })
+
+		expect(await feedToOffer(readerId, article(announced))).toBeNull()
+		// A site whose address only starts the same is another site.
+		expect(await feedToOffer(readerId, article(announced, `${site}s.example.com/post`))).toBe(
+			announced,
+		)
+	})
+
+	it("offers nothing for a page without a feed, or an article saved from one", async () => {
+		expect(await feedToOffer(readerId, article(null))).toBeNull()
+		expect(
+			await feedToOffer(readerId, {
+				...article("https://elsewhere.example.com/feed"),
+				captureSource: "feed",
+			}),
+		).toBeNull()
+	})
+
+	it("offers nothing to a lapsed account, which can follow nothing", async () => {
+		const offered = article(
+			"https://elsewhere.example.com/feed",
+			"https://elsewhere.example.com/post",
+		)
+		expect(await feedToOffer(readerId, offered)).not.toBeNull()
+		// An admin's date in the past, with billing on: lapsed.
+		await db
+			.insert(accountBilling)
+			.values({ userId: readerId, freeUntil: new Date(Date.now() - 86_400_000) })
+		env.BILLING_STARTS_AT = new Date(Date.now() - 90 * 86_400_000)
+		try {
+			expect(await feedToOffer(readerId, offered)).toBeNull()
+		} finally {
+			env.BILLING_STARTS_AT = undefined
+			await db.delete(accountBilling).where(eq(accountBilling.userId, readerId))
+		}
 	})
 })

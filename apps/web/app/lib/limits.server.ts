@@ -163,6 +163,11 @@ export async function checkMayAdd(userId: string) {
 	await limitsToAdd(userId)
 }
 
+/** The account may add to its library: not a lapsed one. For offers, before anything refuses. */
+export async function mayAdd(userId: string): Promise<boolean> {
+	return (await standing(userId)).state !== "lapsed"
+}
+
 export { monthOf } from "@klipstack/db"
 
 const day = (date: Date) => date.toISOString().slice(0, 10)

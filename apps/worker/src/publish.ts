@@ -83,6 +83,7 @@ export async function publishExtraction(
 				siteName: article.siteName,
 				publishedAt: article.publishedAt,
 				canonicalUrl: article.canonicalUrl,
+				feedUrl: article.feedUrl,
 				status: extractionMachine.transitions.publish.to,
 				failureReason: null,
 				originalVersionId: version.id,
@@ -113,6 +114,7 @@ export async function publishExtraction(
 			// (No picture comes as "" or null.)
 			leadImageAssetId: sql`case when coalesce(${documents.leadImageUrl}, '') <> coalesce(${article.leadImageUrl}, '') then null else ${documents.leadImageAssetId} end`,
 			canonicalUrl: article.canonicalUrl,
+			feedUrl: article.feedUrl,
 			status: extractionMachine.transitions.publish.to,
 			failureReason: null,
 			currentVersionId: version.id,

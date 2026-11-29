@@ -220,6 +220,7 @@ export function extractXPost(json: string, url: string): ExtractedArticle {
 			publishedAt: status.created_timestamp ? new Date(status.created_timestamp * 1000) : null,
 			leadImageUrl,
 			canonicalUrl,
+			feedUrl: null,
 		},
 		extractor: EXTRACTOR,
 		type: isArticle ? "article" : "post",

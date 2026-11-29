@@ -28,6 +28,8 @@ export interface ExtractedArticle {
 	publishedAt: Date | null
 	leadImageUrl: string | null
 	canonicalUrl: string | null
+	/** The feed the page announces for its site, to offer following it. */
+	feedUrl: string | null
 	/** Sanitized HTML, rendered verbatim by the reader. */
 	html: string
 	/** Canonical text (offset coordinate space). */
@@ -168,6 +170,7 @@ export async function extractArticle({
 			publishedAt: metadata.publishedAt ?? parseDate(result.publishedAt),
 			leadImageUrl: metadata.leadImageUrl ?? result.leadImageUrl ?? null,
 			canonicalUrl: metadata.canonicalUrl,
+			feedUrl: metadata.feedUrl,
 		},
 		extractor,
 		candidates: candidates.map((c) => ({
@@ -225,6 +228,7 @@ export type ArticleFields = Pick<
 	| "publishedAt"
 	| "leadImageUrl"
 	| "canonicalUrl"
+	| "feedUrl"
 >
 
 /** An article body as the reader shows it, and the canonical text every reader offset points into. */

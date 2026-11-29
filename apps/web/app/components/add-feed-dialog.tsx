@@ -12,7 +12,7 @@ export type SubscribeActionData = WebResult<{ subscribed: { title: string; exist
 type Choice = { url: string; title: string | null }
 
 /** The dialog's text for a refused follow (`feed:add.errors.*`). */
-function errorKey(code: string) {
+export function errorKey(code: string) {
 	switch (code) {
 		case "not_feed":
 		case "fetch_failed":

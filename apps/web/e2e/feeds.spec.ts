@@ -7,12 +7,14 @@ import {
 	eq,
 	feeds,
 	feedItems,
+	sql,
 	storeFeedEntries,
 	subscriptions,
 	user,
 } from "@klipstack/db"
 import { expect, type Page, test } from "@playwright/test"
 import { signupUser, waitForHydration } from "./helpers"
+import { insertArticle } from "./seed"
 
 /** Same as @klipstack/extract's (which loads jsdom, too heavy for the test runner). */
 const urlHash = (url: string) => createHash("sha256").update(url).digest("hex")
@@ -572,4 +574,63 @@ test("Following opens from the page menu and manages feeds inside a scrollable m
 	await page.mouse.click(2, 2)
 	await expect(dialog).toHaveCount(0)
 	await expect(options).toBeFocused()
+})
+
+test("reader: after the article, follow the feed its site announces", async ({ page }) => {
+	const userId = await signup(page)
+	const stamp = `${Date.now()}${Math.floor(Math.random() * 1e4)}`
+	const feedUrl = `https://offer-${stamp}.example.com/feed`
+	// Known already, so following it needs no fetch (the app cannot fetch local servers).
+	await db.insert(feeds).values({ url: feedUrl, urlHash: urlHash(feedUrl), title: "Offer blog" })
+	const articleId = await insertArticle(
+		userId,
+		"Offered",
+		"<p>An article from a site with a feed.</p>",
+	)
+	await db
+		.update(documents)
+		.set({ feedUrl, siteName: "Offer blog" })
+		.where(eq(documents.id, articleId))
+
+	await page.goto(`/read/${articleId}`)
+	await waitForHydration(page)
+	const offer = page.getByTestId("reader-feed-offer")
+	await expect(offer).toHaveText("Offer blog has a feed. Follow")
+	await offer.getByRole("button", { name: "Follow" }).click()
+	await expect(offer).toHaveText("Following Offer blog · See posts")
+	await expect
+		.poll(
+			async () =>
+				(await db.query.subscriptions.findMany({ where: eq(subscriptions.userId, userId) })).length,
+		)
+		.toBe(1)
+
+	// Followed: no offer the next time. Nor with feeds off, for a site not followed.
+	await page.reload()
+	await waitForHydration(page)
+	await expect(page.getByTestId("reader-end")).toBeVisible()
+	await expect(offer).toHaveCount(0)
+
+	// A feed that cannot be fetched: the line says why, and stays.
+	const unreachable = await insertArticle(userId, "Unreachable", "<p>From a site out of reach.</p>")
+	await db
+		.update(documents)
+		.set({ feedUrl: "http://localhost:1/feed", siteName: "Local blog" })
+		.where(eq(documents.id, unreachable))
+	await page.goto(`/read/${unreachable}`)
+	await waitForHydration(page)
+	await offer.getByRole("button", { name: "Follow" }).click()
+	await expect(offer.getByRole("alert")).toHaveText("We could not reach that site.")
+	await expect(offer.getByRole("button", { name: "Follow" })).toBeEnabled()
+
+	await page.goto(`/read/${articleId}`)
+	await db.delete(subscriptions).where(eq(subscriptions.userId, userId))
+	await db
+		.update(user)
+		.set({ prefs: sql`${user.prefs} || '{"feeds": "off"}'::jsonb` })
+		.where(eq(user.id, userId))
+	await page.reload()
+	await waitForHydration(page)
+	await expect(page.getByTestId("reader-end")).toBeVisible()
+	await expect(offer).toHaveCount(0)
 })
