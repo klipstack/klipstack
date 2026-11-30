@@ -140,7 +140,13 @@
 				"expo-build-properties",
 				{
 					"ios": {
-						"deploymentTarget": "17.4"
+						"deploymentTarget": "17.4",
+						"extraPods": [
+							{
+								"name": "KlipOnnxRuntime",
+								"podspec": "../modules/klip-speech/ios/onnxruntime/KlipOnnxRuntime.podspec"
+							}
+						]
 					}
 				}
 			],

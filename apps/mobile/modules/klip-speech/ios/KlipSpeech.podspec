@@ -14,10 +14,12 @@ Pod::Spec.new do |s|
   s.dependency 'ExpoModulesCore'
   # Not Core ML: FluidAudio's Core ML Kokoro crashes in Apple's BNNS on iOS 26.4 and later
   # (FluidInference/FluidAudio#844, #889). ONNX Runtime runs it with its own CPU kernels.
-  s.dependency 'onnxruntime-objc', '~> 1.30.0'
+  # KlipOnnxRuntime is ONNX Runtime's framework from NuGet (onnxruntime/KlipOnnxRuntime.podspec),
+  # which app.json adds to the Podfile.
+  s.dependency 'KlipOnnxRuntime', '1.30.0'
 
   s.frameworks = 'AVFoundation', 'MediaPlayer', 'Accelerate'
-  s.source_files = '**/*.{h,m,swift}'
+  s.source_files = '**/*.{h,m,mm,swift}'
   s.resource_bundles = { 'KlipSpeech' => ['Resources/*.json'] }
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
