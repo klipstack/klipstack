@@ -148,13 +148,13 @@ const textStart = (locator: Locator) =>
 const highlightSaved = (page: Page) =>
 	page.waitForResponse((r) => r.url().includes("/highlights") && r.request().method() === "POST")
 
-/** Select text, then choose Highlight in the selection's toolbar; resolves once it is saved. */
+/** Select text, then choose yellow in the selection's toolbar; resolves once it is saved. */
 async function highlight(page: Page, select: () => Promise<void>) {
 	await select()
 	const toolbar = page.getByRole("dialog", { name: "Selected text" })
 	await Promise.all([
 		highlightSaved(page),
-		toolbar.getByRole("button", { name: "Highlight", exact: true }).click(),
+		toolbar.getByRole("button", { name: "Yellow", exact: true }).click(),
 	])
 }
 
@@ -561,6 +561,45 @@ test("a highlight's color: picked in its toolbar, shown on the text, its note an
 	await expect(card.getByTestId("quote-mark")).toHaveCSS("color", greenLine)
 	await expect(card.locator("[data-post-it]")).toHaveText(NOTE)
 	await expect(card.locator("[data-post-it]")).toHaveCSS("background-color", greenPaper)
+})
+
+test("a selection is highlighted in the color picked in its toolbar, in one press", async ({
+	page,
+}) => {
+	// Up to a minute for the extraction it highlights in.
+	test.setTimeout(90_000)
+	await signupAndSave(page)
+	await selectText(page, QUOTE)
+	const offered = page
+		.getByRole("dialog", { name: "Selected text" })
+		.getByRole("group", { name: "Highlight" })
+	await expect(offered.getByRole("button")).toHaveCount(5)
+	// Nothing is highlighted yet: no color is the current one.
+	await expect(offered.getByRole("button", { pressed: true })).toHaveCount(0)
+	// In the tooltip's colors (`bg-fg`), to stand out from the page: dark in the light theme, light
+	// in the dark one.
+	const floating = page.locator('[role="dialog"][data-placement="floating"]')
+	for (const theme of ["light", "dark"]) {
+		await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme)
+		await expect(floating).toHaveCSS("background-color", await cssColor(page, "var(--k-fg)"))
+	}
+	const [saved] = await Promise.all([
+		highlightSaved(page),
+		offered.getByRole("button", { name: "Pink" }).click(),
+	])
+	expect(saved.request().postDataJSON()).toMatchObject({ intent: "create", color: 3 })
+	await expect.poll(() => painted(page, "pink")).toEqual([QUOTE])
+	expect(await painted(page, "yellow")).toEqual([])
+	// The highlight's own toolbar opens on it, pink.
+	await expect(
+		page
+			.getByRole("dialog", { name: "Edit highlight" })
+			.getByRole("button", { name: "Pink", pressed: true }),
+	).toBeVisible()
+	// Stored so: pink on the next visit.
+	await page.reload()
+	await waitForHydration(page)
+	await expect.poll(() => painted(page, "pink")).toEqual([QUOTE])
 })
 
 test("the highlight popover scrolls with its highlight", async ({ page }) => {

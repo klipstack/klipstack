@@ -255,7 +255,7 @@ export default {
 			highlights: "Subrayados",
 			highlights_one: "{{count}} subrayado",
 			highlights_other: "{{count}} subrayados",
-			empty: "Selecciona texto y elige Subrayar para crear tu primer subrayado.",
+			empty: "Selecciona texto y elige un color para crear tu primer subrayado.",
 		},
 		errors: {
 			ambiguous: "Ese texto aparece más de una vez; selecciona un pasaje más largo.",

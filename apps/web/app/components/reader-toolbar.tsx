@@ -7,9 +7,9 @@ import { cn } from "~/lib/utils"
 
 /**
  * The frame of the reader's small toolbars (a selection's, a highlight's): above the first line
- * of the text it acts on with a mouse (below when there is no room), a sheet at the bottom of the
- * screen on touch devices. Escape or a press outside closes it. A press inside keeps the
- * selection, so the buttons can act on it.
+ * of the text it acts on with a mouse (below when there is no room), in the tooltip's colors; a
+ * sheet at the bottom of the screen on touch devices. Escape or a press outside closes it. A press
+ * inside keeps the selection, so the buttons can act on it.
  */
 export function ReaderToolbar({
 	label,
@@ -72,7 +72,8 @@ export function ReaderToolbar({
 			className={
 				touch
 					? "safe-bottom fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-2 rounded-t-2xl border-t border-border bg-card p-4 shadow-[0_-8px_24px_rgba(0,0,0,0.18)]"
-					: "z-30 flex items-center gap-1.5 rounded-xl border border-border bg-card p-1.5 shadow-lg"
+					: // In the tooltip's colors, to stand out from the page in either theme.
+						"inverse z-30 flex items-center gap-1.5 rounded-xl bg-card p-1.5 shadow-lg"
 			}
 		>
 			<div className="flex flex-wrap items-center gap-0.5">{children}</div>

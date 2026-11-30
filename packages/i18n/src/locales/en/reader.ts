@@ -261,7 +261,7 @@ export default {
 			highlights: "Highlights",
 			highlights_one: "{{count}} highlight",
 			highlights_other: "{{count}} highlights",
-			empty: "Select some text and choose Highlight to make your first highlight.",
+			empty: "Select some text and choose a color to make your first highlight.",
 		},
 		errors: {
 			ambiguous: "That text appears more than once; select a longer passage.",

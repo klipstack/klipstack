@@ -45,6 +45,19 @@
 	--color-paper: var(--k-paper);
 }
 
+/* The theme turned around, as the tooltip's colors (`bg-fg text-bg`): dark in light mode, light in
+   dark mode, for a small surface over the page that must stand out from it (the reader's
+   floating toolbars). Inside it, `bg-card` is the page's ink, and the text, muted text, hovers and
+   lines are drawn from the page's background. */
+@utility inverse {
+	--color-card: var(--k-fg);
+	--color-fg: var(--k-bg);
+	--color-muted-fg: color-mix(in oklch, var(--k-bg) 72%, var(--k-fg));
+	--color-hover: color-mix(in oklch, var(--k-bg) 16%, var(--k-fg));
+	--color-border: color-mix(in oklch, var(--k-bg) 24%, var(--k-fg));
+	color: var(--color-fg);
+}
+
 /* List views render as a grid when chosen, or by default on phones ("auto"). Matches the list itself
    (the element carrying data-layout) and everything inside it. */
 @custom-variant layout-grid {
