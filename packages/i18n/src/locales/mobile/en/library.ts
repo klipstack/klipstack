@@ -12,6 +12,7 @@ export default {
 		discover: "Discover",
 		review: "Review Old Saves",
 		reading: "Your Reading",
+		feed: "Feed",
 	},
 	/** What an empty list says. */
 	empty: {
@@ -178,6 +179,18 @@ export default {
 		deleted: "Deleted",
 		savedAgain: "Saved again since, so it stays in the trash.",
 	},
+	/** The Feed screen: the sites followed and their posts. */
+	feed: {
+		new: "New",
+		saved: "Saved",
+		untitled: "Untitled",
+		more: "Show More",
+		notUpdating: "Not updating lately",
+		caughtUp: "You are all caught up.",
+		emptyTitle: "No feeds yet",
+		empty:
+			"Follow the blogs you like from the end of their articles. New posts show up here, and you save the ones you want to read.",
+	},
 	link: {
 		share: "Share…",
 		loadingPreview: "Loading the preview",
@@ -185,6 +198,8 @@ export default {
 		save: "Save to Klipstack",
 		saved: "Saved to Klipstack",
 		read: "Read in Klipstack",
+		/** A feed post: save it, then open it in the reader. */
+		saveRead: "Save and Read",
 	},
 	tagSheet: {
 		title: "Tags",

@@ -121,6 +121,15 @@ function Screens() {
 						headerBackButtonDisplayMode: "minimal",
 					}}
 				/>
+				{/* Over the tabs too, from the Library and the reader's "See posts": the reader opens over it. */}
+				<Stack.Screen
+					name="feed"
+					options={{
+						title: t("library.places.feed"),
+						headerBackTitle: t("account.screens.back"),
+						headerBackButtonDisplayMode: "minimal",
+					}}
+				/>
 				<Stack.Screen
 					name="voices"
 					options={{ title: t("account.account.voices"), presentation: "modal" }}

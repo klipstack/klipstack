@@ -107,7 +107,6 @@ import {
 	translationBar,
 	translationMenu,
 } from "@/lib/translation"
-import { openOnTheWeb } from "@/lib/web-pages"
 import type {
 	ContentsEntry,
 	EndAction,
@@ -974,7 +973,7 @@ export default function Reader() {
 	 * Followed, the line says so and stays; refused, it says why and offers it again.
 	 */
 	async function feedAction(action: FeedAction) {
-		if (action === "posts") return openOnTheWeb(`${apiUrl}/feed`)
+		if (action === "posts") return router.push("/feed")
 		if (!client || !feed || feed.state !== "offer") return
 		setFeed({ ...feed, state: "busy", error: null })
 		try {

@@ -10,6 +10,7 @@ export default {
 		discover: "Descubrir",
 		review: "Revisar guardados antiguos",
 		reading: "Tus lecturas",
+		feed: "Feeds",
 	},
 	empty: {
 		inbox: "Aún no has guardado nada. Comparte una página con Klipstack.",
@@ -170,6 +171,17 @@ export default {
 		deleted: "Eliminado",
 		savedAgain: "Se guardó de nuevo desde entonces, así que sigue en la papelera.",
 	},
+	feed: {
+		new: "Nuevo",
+		saved: "Guardado",
+		untitled: "Sin título",
+		more: "Ver más",
+		notUpdating: "No se actualiza hace un tiempo",
+		caughtUp: "Estás al día.",
+		emptyTitle: "Aún no sigues ningún feed",
+		empty:
+			"Sigue los blogs que te gustan desde el final de sus artículos. Las publicaciones nuevas aparecen aquí, y guardas las que quieras leer.",
+	},
 	link: {
 		share: "Compartir…",
 		loadingPreview: "Cargando la vista previa",
@@ -177,6 +189,7 @@ export default {
 		save: "Guardar en Klipstack",
 		saved: "Guardado en Klipstack",
 		read: "Leer en Klipstack",
+		saveRead: "Guardar y leer",
 	},
 	tagSheet: {
 		title: "Etiquetas",

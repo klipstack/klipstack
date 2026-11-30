@@ -82,7 +82,7 @@ export default {
 		sharedInPost: "Shared in a post",
 		/** After the article: the site it comes from has a feed. <follow> is the button that follows it. */
 		feedOffer: "{{site}} has a feed. <follow>Follow</follow>",
-		/** Once followed. <posts> opens the Feed page on the web. */
+		/** Once followed. <posts> opens the Feed screen. */
 		feedFollowing: "Following {{site}} · <posts>See posts</posts>",
 		/** Why following the site's feed failed, under the offer. */
 		feedErrors: {

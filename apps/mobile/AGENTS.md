@@ -39,6 +39,9 @@ pnpm dlx expo-doctor         # Diagnose dependency and config problems
     Trash, `tags/`, `topics/`, `saved/`); the tab opens on Inbox, which `index.tsx` puts on its own stack.
   - `read/[id].tsx`: the reader, on the root stack over the tabs.
   - `save.tsx`: the sheet to save a link, from the + button on Home and Inbox.
+  - `feed.tsx`: the sites followed and their posts (`GET /feed`), from the Library (with feeds on)
+    and the reader's "See posts". A tap on a post opens the link card: save, save and read, open
+    the original.
   - `discover.tsx`: the starter texts (`GET /starter-texts`), the guide and shelves by topic, as
     the web's Discover, from the Library and Home's empty state, which offers a few itself.
   - `account/`: Account, a sheet with its own stack, from the header's account button: who is
