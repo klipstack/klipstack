@@ -58,7 +58,9 @@ if ! dpkg -s postgresql-17 >/dev/null 2>&1; then
 	sudo install -d /usr/share/postgresql-common/pgdg
 	sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
 		https://www.postgresql.org/media/keys/ACCC4CF8.asc
-	echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" |
+	# The orb's own Debian release (bookworm, trixie): a package built for another one can need
+	# libraries this one lacks (libicu72 on trixie).
+	echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" |
 		sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
 	# Our own cluster below, on 5433 with the builtin collation; not Debian's default one on 5432.
 	sudo install -d /etc/postgresql-common
