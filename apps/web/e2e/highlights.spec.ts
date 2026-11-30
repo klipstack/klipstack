@@ -135,15 +135,23 @@ const cssColor = (page: Page, value: string) =>
 		return color
 	}, value)
 
-/** Where the first line of an element's text starts on screen. */
 /** Where the element's text starts: its first text, not the post-it's tape before it. */
 const textStart = (locator: Locator) =>
 	locator.evaluate((el) => {
 		const range = document.createRange()
 		range.selectNodeContents(document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!)
 		const rect = range.getClientRects()[0]!
-		return { x: Math.round(rect.left), y: Math.round(rect.top) }
+		return { x: rect.left, y: rect.top }
 	})
+
+/**
+ * The same spot, to the pixel: a leaning post-it sets its text at sub-pixel positions, and the
+ * note and its editor may differ by a fraction there (rounded, CI's Chromium saw 510 and 509).
+ */
+function expectSameSpot(at: { x: number; y: number }, expected: { x: number; y: number }) {
+	expect(Math.abs(at.x - expected.x), `x ${at.x} vs ${expected.x}`).toBeLessThanOrEqual(1)
+	expect(Math.abs(at.y - expected.y), `y ${at.y} vs ${expected.y}`).toBeLessThanOrEqual(1)
+}
 
 const highlightSaved = (page: Page) =>
 	page.waitForResponse((r) => r.url().includes("/highlights") && r.request().method() === "POST")
@@ -524,7 +532,7 @@ test("a highlight's color: picked in its toolbar, shown on the text, its note an
 	await expect(editor.locator("[data-post-it]")).toHaveCSS("border-left-color", greenLine)
 	await expect(editor.locator("[data-post-it]")).toHaveCSS("background-color", greenPaper)
 	await expect(field).toHaveCSS("font-style", "italic")
-	expect(await textStart(field)).toEqual(shown)
+	expectSameSpot(await textStart(field), shown)
 	// Linking an article still works on the post-it.
 	await caretToEnd(page)
 	await page.keyboard.type(" [[")
@@ -532,7 +540,7 @@ test("a highlight's color: picked in its toolbar, shown on the text, its note an
 	await page.keyboard.press("Escape")
 	await page.keyboard.press("Escape")
 	await expect(editor).toBeHidden()
-	expect(await textStart(marginNote)).toEqual(shown)
+	expectSameSpot(await textStart(marginNote), shown)
 
 	// The sidebar's quote is marked in green, the note under it a post-it. It is set in the reader's
 	// font, as the article is: here the sans.
