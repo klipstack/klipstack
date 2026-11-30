@@ -80,6 +80,16 @@ export default {
 		unread_other: "{{count}} unread",
 		sharedBy: "Shared by {{author}}",
 		sharedInPost: "Shared in a post",
+		/** After the article: the site it comes from has a feed. <follow> is the button that follows it. */
+		feedOffer: "{{site}} has a feed. <follow>Follow</follow>",
+		/** Once followed. <posts> opens the Feed page on the web. */
+		feedFollowing: "Following {{site}} · <posts>See posts</posts>",
+		/** Why following the site's feed failed, under the offer. */
+		feedErrors: {
+			not_feed: "We could not find a feed at that address.",
+			fetch_failed: "We could not reach that site.",
+			limit_reached: "You follow as many feeds as an account can. Unfollow one to follow another.",
+		},
 	},
 	/** Written by the page's own script, in the WebView: its end block and the note's post-it. */
 	page: {

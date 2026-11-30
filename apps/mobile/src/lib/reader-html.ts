@@ -42,6 +42,11 @@ export type ReaderPage = {
 	 * a translation came from. Nothing when unset; `klipTranslation` draws it again.
 	 */
 	translation?: TranslationBar | null
+	/**
+	 * The line after the end block offering to follow the site's feed (`feedOfferHtml`). Nothing
+	 * when unset; `klipFeed` draws it again.
+	 */
+	feed?: FeedLine | null
 	/** The article's stored HTML (`GET /articles/{id}/html`), its images made local (`localImages`). */
 	html: string
 	highlights: ReadonlyArray<ReaderHighlight>
@@ -92,6 +97,7 @@ ${(page.via ?? []).map(viaHtml).join("")}
 </header>
 <article>${page.html}</article>
 <section id="klip-end" data-after-reading></section>
+<div id="klip-feed" data-after-reading>${feedOfferHtml(page.feed ?? null)}</div>
 ${shelfHtml(page.topics)}<script type="application/json" id="klip-config">${scriptJson(config)}</script>
 <script>${pageScript}</script>
 </body>
@@ -123,6 +129,47 @@ export function translationHtml(bar: TranslationBar | null): string {
 		.join("")
 	return `<div class="tr-bar"${bar.pending ? ' role="status"' : ""}><p>${spinner}<span>${escapeHtml(bar.text)}${note}</span></p>${buttons ? `<div class="tr-actions">${buttons}</div>` : ""}</div>`
 }
+
+/**
+ * The feed of the article's site (`feedOffer` in its details), as the line after the end block
+ * shows it: `offer` to follow it, `busy` while following, `following` once followed from here.
+ */
+export type FeedLine = {
+	site: string
+	state: "offer" | "busy" | "following"
+	/** Why the last follow failed, under the offer; null for none. */
+	error: string | null
+}
+
+/** Stands for the site's name in the line's words until they are escaped: a name may hold `<`. */
+const SITE = "\u0001"
+
+/**
+ * The line after the end block, as the web reader's: "<site> has a feed. Follow", then
+ * "Following <site> · See posts". Its buttons go to the app (`{ type: "feed", action }`). Empty
+ * for none.
+ */
+export function feedOfferHtml(line: FeedLine | null): string {
+	if (!line) return ""
+	const following = line.state === "following"
+	const words = t(following ? "reader.html.feedFollowing" : "reader.html.feedOffer", { site: SITE })
+	const html = escapeHtml(words)
+		.replace(
+			/&lt;(follow|posts)&gt;(.*?)&lt;\/\1&gt;/,
+			(_, action: string, label: string) =>
+				`<button type="button" data-feed="${action}"${line.state === "busy" ? " disabled" : ""}>${label}</button>`,
+		)
+		// A function: a name's `$&` or `$'` would be read as a replacement pattern.
+		.replace(SITE, () => escapeHtml(line.site))
+	const error =
+		line.error && !following
+			? ` <span class="feed-error" role="alert">${escapeHtml(line.error)}</span>`
+			: ""
+	return `<p${following ? ' role="status"' : ""}>${RSS}<span>${html}${error}</span></p>`
+}
+
+const RSS =
+	'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="5" cy="19" r="1.5" fill="currentColor"/></svg>'
 
 /** The article's topics above its title, strongest first, as a newspaper names its sections. */
 function kickerHtml(topics: ReaderPage["topics"]): string {
@@ -279,6 +326,7 @@ const css = `
 	--accent: oklch(0.37 0.085 260); --accent-fg: oklch(0.99 0 0); --favorite: oklch(0.58 0.12 78);
 	/* A library's date-stamp ink, on what the reader finished: the app's stamp (lib/theme.ts). */
 	--stamp: #6a499b;
+	--danger: oklch(0.54 0.2 27);
 	--note: oklch(0.955 0.065 96); --note-fg: oklch(0.27 0.03 75); --note-tape: oklch(1 0 0 / 0.55);
 	--serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
 	--sans: ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
@@ -296,6 +344,7 @@ const css = `
 		--speaking: oklch(0.78 0.105 250 / 0.2);
 		--accent: oklch(0.74 0.1 255); --accent-fg: oklch(0.2 0.02 65); --favorite: oklch(0.78 0.12 80);
 		--stamp: #b49ce1;
+		--danger: oklch(0.7 0.18 27);
 		--note: oklch(0.4 0.05 85); --note-fg: oklch(0.95 0.025 90); --note-tape: oklch(1 0 0 / 0.15);
 	}
 }
@@ -508,6 +557,20 @@ html.hl-dragging, html.hl-dragging * { -webkit-user-select: none; user-select: n
 }
 #klip-end .takeaway-link-article svg { width: 17px; height: 17px; }
 .takeaway-status { min-height: 1.2em; font-size: 0.8125rem; color: var(--muted-fg); }
+/* Following the site's feed (feedOfferHtml), after the end block: one quiet line, as the web reader's. */
+#klip-feed:empty { display: none; }
+#klip-feed {
+	margin-top: 32px; font-family: var(--sans); font-size: 0.875rem; line-height: 1.45; color: var(--muted-fg);
+	-webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+#klip-feed p { margin: 0; display: flex; gap: 8px; align-items: baseline; }
+#klip-feed svg { width: 16px; height: 16px; flex: none; align-self: flex-start; margin-top: 2px; }
+#klip-feed button {
+	font: inherit; font-weight: 500; color: var(--fg); background: none; border: 0; padding: 0; cursor: pointer;
+	text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 2px;
+}
+#klip-feed button:disabled { opacity: 0.6; }
+#klip-feed .feed-error { color: var(--danger); }
 /* The topics above the title, and the shelf after the end block: as the web reader's. */
 .kicker {
 	display: flex; flex-wrap: wrap; gap: 0 8px; margin: 8px 0 0; font-family: var(--sans);

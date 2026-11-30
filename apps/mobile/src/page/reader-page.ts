@@ -14,6 +14,7 @@ import { createInk, textRects } from "./ink"
 import { type Box, lineBoxes } from "./line-boxes"
 import type {
 	EndAction,
+	FeedAction,
 	PageApi,
 	PageConfig,
 	PageEnd,
@@ -59,6 +60,8 @@ import { createTakeaway } from "./takeaway"
  *   opens at the saved position, or at a highlight.
  * - Under the byline, the translation bar (`translationHtml`), which `klipTranslation(html)` draws
  *   again; its buttons go to the app (`{ type: "translation", action }`).
+ * - After the end block, the line offering to follow the site's feed (`feedOfferHtml`), which
+ *   `klipFeed(html)` draws again; its buttons go to the app (`{ type: "feed", action }`).
  * - Above the title, the article's topics; after the end block, the shelf of what to read next
  *   (`readerHtml`), whose cards are links to the library's reader pages. Reading progress is
  *   measured to the end block, not through it or the shelf (`readingSpan`).
@@ -481,6 +484,13 @@ export function startReaderPage(): void {
 				post({ type: "translation", action: button.dataset.translation as TranslationAction })
 			return
 		}
+		// The feed line's buttons are the app's, as the translation bar's.
+		if (target?.closest("#klip-feed")) {
+			const button = target.closest<HTMLButtonElement>("button[data-feed]")
+			if (button && !button.disabled)
+				post({ type: "feed", action: button.dataset.feed as FeedAction })
+			return
+		}
 		// A noted highlight's tab opens it.
 		const tab = target?.closest<HTMLElement>(".hl-tab[data-id]")
 		if (tab) return post({ type: "highlight", id: tab.dataset.id! })
@@ -518,6 +528,13 @@ export function startReaderPage(): void {
 	const translationBar = document.getElementById("klip-translation")
 	page.klipTranslation = (html) => {
 		if (translationBar) translationBar.innerHTML = html
+	}
+
+	// ---- following the site's feed ----
+
+	const feedLine = document.getElementById("klip-feed")
+	page.klipFeed = (html) => {
+		if (feedLine) feedLine.innerHTML = html
 	}
 
 	// ---- the end of the article ----

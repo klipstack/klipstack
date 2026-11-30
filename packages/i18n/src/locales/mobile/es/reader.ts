@@ -75,6 +75,14 @@ export default {
 		unread_other: "{{count}} sin leer",
 		sharedBy: "Compartido por {{author}}",
 		sharedInPost: "Compartido en una publicación",
+		feedOffer: "{{site}} tiene un feed. <follow>Seguir</follow>",
+		feedFollowing: "Siguiendo {{site}} · <posts>Ver publicaciones</posts>",
+		feedErrors: {
+			not_feed: "No encontramos un feed en esa dirección.",
+			fetch_failed: "No pudimos conectar con ese sitio.",
+			limit_reached:
+				"Sigues tantos feeds como permite una cuenta. Deja de seguir uno para seguir otro.",
+		},
 	},
 	page: {
 		finished: "Terminado",
