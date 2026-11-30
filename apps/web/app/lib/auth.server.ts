@@ -526,7 +526,7 @@ auth.fetch = answerAuth
  */
 async function answerAuth(request: Request): Promise<Response> {
 	try {
-		const response = await handleAuth(request)
+		const response = await handleAuth(withoutCookies(request))
 		if (response.status >= 500) logError("[auth] request failed", await apiErrorOf(response))
 		return response
 	} catch (error) {
@@ -538,6 +538,24 @@ async function answerAuth(request: Request): Promise<Response> {
 			)
 		return new Response(null, { status: 500 })
 	}
+}
+
+/**
+ * The endpoints an app's server calls with its own credentials (a code, a refresh token, a client
+ * secret). None reads a browser session, yet with any cookie better-auth applies its browser origin
+ * check, and a connector whose HTTP client keeps cookies was refused every refresh (403). Their
+ * cookies are dropped, so that check never applies to them.
+ */
+const CLIENT_CREDENTIAL_PATHS = new Set(
+	["/oauth2/token", "/oauth2/revoke", "/oauth2/introspect"].map((path) => `/api/auth${path}`),
+)
+
+function withoutCookies(request: Request): Request {
+	if (request.method !== "POST" || !request.headers.has("cookie")) return request
+	if (!CLIENT_CREDENTIAL_PATHS.has(new URL(request.url).pathname)) return request
+	const headers = new Headers(request.headers)
+	headers.delete("cookie")
+	return new Request(request, { headers })
 }
 
 /** A failed answer as the API error it came from, for the log: its code and status. */

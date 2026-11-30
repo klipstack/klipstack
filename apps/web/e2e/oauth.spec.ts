@@ -143,6 +143,37 @@ test("an API token names the browser sign-in behind it, and a refresh keeps it",
 	const refreshed = await token({ grant_type: "refresh_token", refresh_token: first.refresh_token })
 	expect(refreshed.access_token).not.toBe(first.access_token)
 	expect(sidOf(refreshed.access_token)).toBe(signedIn!.id)
+	// A connector's server may keep cookies and send them, with no origin or its own: the refresh
+	// token is the credential, so the browser's origin check must not refuse it.
+	let latest = refreshed
+	const withCookies: Record<string, string>[] = [
+		{ cookie: "connector=1" },
+		{ cookie: "connector=1", origin: "https://grok.com" },
+	]
+	for (const headers of withCookies) {
+		const res = await request.post("/api/auth/oauth2/token", {
+			headers,
+			form: {
+				client_id: client.clientId,
+				resource,
+				grant_type: "refresh_token",
+				refresh_token: latest.refresh_token,
+			},
+		})
+		expect(res.status(), JSON.stringify(headers)).toBe(200)
+		latest = await res.json()
+		expect(sidOf(latest.access_token)).toBe(signedIn!.id)
+	}
+	// Disconnecting from the app's side (revoke) is the same kind of call.
+	const revoked = await request.post("/api/auth/oauth2/revoke", {
+		headers: withCookies[1],
+		form: {
+			client_id: client.clientId,
+			token: latest.refresh_token,
+			token_type_hint: "refresh_token",
+		},
+	})
+	expect(revoked.status()).toBe(200)
 })
 
 test("unverified users cannot bypass the OAuth consent screen", async ({ page, baseURL }) => {
