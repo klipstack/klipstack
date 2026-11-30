@@ -16,7 +16,7 @@ Apple's premium voices. The web app doesn't read aloud.
      Greek letters were left.
    - Spanish: spelling rules plus `es_lexicon_cache.json` (`SpanishG2P`).
 2. **Phonemes to audio** (`ios/Kokoro/KokoroModel.swift`): Kokoro in ONNX format on ONNX Runtime's
-   CPU kernels, two threads. Not Core ML: FluidAudio's Core ML Kokoro crashes inside Apple's BNNS on
+   CPU kernels, two threads, through ONNX Runtime's C++ API (`KokoroOnnx.mm`). Not Core ML: FluidAudio's Core ML Kokoro crashes inside Apple's BNNS on
    iOS 26.4 and later, iOS 27 included (FluidInference/FluidAudio#844, #889), and GPU work isn't
    allowed with the screen locked.
 3. **Playback** (`ios/Kokoro/Narrator.swift`): three sentences rendered ahead of what plays,
@@ -36,6 +36,7 @@ The app side: `src/lib/read-aloud.ts` (the reader's hook, which runs the phases 
 |---|---|---|
 | `ios/Phonemes/*.swift`, except `Support.swift` | [FluidAudio](https://github.com/FluidInference/FluidAudio) at `762baf6` (2026-09-25) | Apache-2.0, `ios/Phonemes/LICENSE-FluidAudio` |
 | `us_lexicon_cache.json`, `es_lexicon_cache.json` (downloaded) | [FluidInference/kokoro-82m-coreml](https://huggingface.co/FluidInference/kokoro-82m-coreml), from Misaki and ipa-dict | Apache-2.0; ipa-dict MIT |
+| ONNX Runtime 1.30.0 (`ios/onnxruntime/KlipOnnxRuntime.podspec`) | the [Microsoft.ML.OnnxRuntime](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.30.0) NuGet package's `onnxruntime.xcframework`, signed by Microsoft, sha256 pinned | MIT |
 | `model.onnx`, `voices/*.bin` (downloaded) | [onnx-community/Kokoro-82M-v1.0-ONNX](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) | Apache-2.0 |
 | `cmudict.dict` (downloaded) | [CMUdict](https://github.com/cmusphinx/cmudict) at `7479086` | BSD-style |
 | `checkpoint20.npz` (downloaded) | [g2p_en](https://github.com/Kyubyong/g2p) at `c6439c2` | Apache-2.0 |
@@ -45,3 +46,14 @@ Changes to the FluidAudio files: `Support.swift` replaces what they used from th
 FluidAudio (logger, errors, constants, number spelling; no NeMo normalizer), and
 `KokoroAneEnglishPhonemizer.swift` passes the word as written to its fallback (marked
 "Klipstack:"). Nothing else was changed.
+
+## ONNX Runtime
+
+The `onnxruntime-objc` and `onnxruntime-c` pods can't be installed since November 2026: they
+download from download.onnxruntime.ai, which fails TLS, and microsoft/onnxruntime is gone from
+GitHub. NuGet, PyPI and npm still have Microsoft's builds. `KlipOnnxRuntime` takes the iOS
+framework from the NuGet package, and `KokoroOnnx.mm` replaces the Objective-C wrapper, whose
+source only that host served. The podspec lives below `ios/` so Expo's autolinking doesn't install
+it as a local pod (which skips the download); `app.json` adds it to the Podfile through
+expo-build-properties' `extraPods`. To change the version, change it in both podspecs and replace
+the sha256 with the new package's (`shasum -a 256` of the `.nupkg`).
