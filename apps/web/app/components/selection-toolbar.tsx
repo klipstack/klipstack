@@ -1,12 +1,14 @@
-import { Copy, Highlighter, MessageSquarePlus } from "lucide-react"
+import { Copy, MessageSquarePlus } from "lucide-react"
 import { useTranslation } from "react-i18next"
+import { cn } from "~/lib/utils"
 import { AiToolbarButtons } from "./ai-toolbar-buttons"
-import { ReaderToolbar, TOOLBAR_ICON_BUTTON, TOOLBAR_LABEL_BUTTON } from "./reader-toolbar"
+import { HighlighterNibs } from "./highlighter-nibs"
+import { ReaderToolbar, TOOLBAR_ICON_BUTTON } from "./reader-toolbar"
 import { tooltip } from "./tooltip-host"
 
 /**
- * What can be done with text selected in the article: highlight it (two words or more), with a
- * note straight away or not, copy it, ask AI about it (with AI answers on).
+ * What can be done with text selected in the article: highlight it in one of the five colors (two
+ * words or more), or with a note straight away, copy it, ask AI about it (with AI answers on).
  */
 export function SelectionToolbar({
 	rect,
@@ -23,8 +25,8 @@ export function SelectionToolbar({
 	rect: DOMRect
 	/** The page's scroll offset at that moment. */
 	scrollY: number
-	/** Absent where nothing can be highlighted (a translated article's original text). */
-	onHighlight?: () => void
+	/** Highlights it in that color. Absent where nothing can be highlighted (a translated article's original text). */
+	onHighlight?: (color: number) => void
 	/** Highlights it and opens its note. */
 	onHighlightWithNote?: () => void
 	onCopy: () => void
@@ -41,27 +43,33 @@ export function SelectionToolbar({
 			label={t("highlights.selection.label")}
 			rect={rect}
 			scrollY={scrollY}
-			width={(onHighlight ? 150 : 40) + (onAsk ? 100 : 0)}
+			width={(onHighlight ? 212 : 40) + (onAsk ? 100 : 0)}
 			onClose={onClose}
 			disabled={disabled}
 		>
 			{onHighlight ? (
 				<>
+					{/* The colors have the touch sheet's first row to themselves, as in a highlight's. With
+					    one word they can't be pressed, and the row's tooltip says why. */}
+					<div
+						className={cn(
+							"flex pointer-coarse:basis-full",
+							!canHighlight && "cursor-not-allowed [&_button]:pointer-events-none",
+						)}
+						{...(canHighlight ? {} : tooltip(t("highlights.selection.oneWord")))}
+					>
+						<HighlighterNibs
+							value={-1}
+							onChange={onHighlight}
+							disabled={disabled || !canHighlight}
+							groupLabel={t("highlights.selection.highlight")}
+						/>
+					</div>
+					<span aria-hidden className="mx-0.5 h-5 w-px bg-border pointer-coarse:hidden" />
 					<button
 						type="button"
 						disabled={disabled}
 						// Not `disabled`: a disabled button gets no hover, and its tooltip says why it can't be used.
-						aria-disabled={!canHighlight || undefined}
-						onClick={canHighlight ? onHighlight : undefined}
-						className={TOOLBAR_LABEL_BUTTON}
-						{...(canHighlight ? {} : tooltip(t("highlights.selection.oneWord")))}
-					>
-						<Highlighter className="size-4" aria-hidden />
-						{t("highlights.selection.highlight")}
-					</button>
-					<button
-						type="button"
-						disabled={disabled}
 						aria-disabled={!canHighlight || undefined}
 						onClick={canHighlight ? onHighlightWithNote : undefined}
 						className={TOOLBAR_ICON_BUTTON}

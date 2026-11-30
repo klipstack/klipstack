@@ -6,7 +6,7 @@ import { DEFAULT_HIGHLIGHT_COLOR } from "~/lib/highlight-colors"
 import type { WebResult } from "~/lib/web-result"
 
 export type HighlightChange =
-	| { intent: "create"; tempId: string; selector: TextSelector }
+	| { intent: "create"; tempId: string; selector: TextSelector; color?: number }
 	| { intent: "update"; id: string; note?: string; color?: number }
 	| { intent: "delete"; id: string }
 
@@ -35,7 +35,7 @@ function withChange(items: Highlight[], change: HighlightChange, documentId: str
 					exact: selector.exact,
 					prefix: selector.prefix,
 					suffix: selector.suffix,
-					color: DEFAULT_HIGHLIGHT_COLOR,
+					color: change.color ?? DEFAULT_HIGHLIGHT_COLOR,
 					note: null,
 					orphaned: false,
 					createdAt: now,
@@ -97,7 +97,11 @@ export function useHighlightList(documentId: string, loaded: Highlight[]) {
 		encType: "application/json",
 		body: (change) => {
 			if (change.intent !== "create") return change
-			return { intent: "create", ...change.selector }
+			return {
+				intent: "create",
+				...change.selector,
+				color: change.color ?? DEFAULT_HIGHLIGHT_COLOR,
+			}
 		},
 		onSettled: (change, answer) => {
 			if (!answer?.ok) setFailure({ error: answer?.error.code ?? "network" })

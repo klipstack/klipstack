@@ -49,7 +49,8 @@ test("translates an article, shows its original to read, and puts the original b
 	await content(page).getByText("symbole de la boulangerie").selectText()
 	const toolbar = page.getByRole("dialog", { name: "Selected text" })
 	await expect(toolbar.getByRole("button", { name: "Copy text" })).toBeVisible()
-	await expect(toolbar.getByRole("button", { name: "Highlight" })).toHaveCount(0)
+	await expect(toolbar.getByRole("group", { name: "Highlight" })).toHaveCount(0)
+	await expect(toolbar.getByRole("button", { name: "Highlight and add a note" })).toHaveCount(0)
 	await bar(page).getByRole("link", { name: "Show translation" }).click()
 	await expect(content(page)).toContainText("translated text")
 

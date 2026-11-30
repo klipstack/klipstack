@@ -322,10 +322,13 @@ export function ReaderArticle({
 	useAlignForSheet(popover?.id ?? editingId, touch, rangesRef, headerRef)
 
 	// ---- changes ----
-	const createHighlight = (selector: TextSelector, { note = false } = {}) => {
+	const createHighlight = (
+		selector: TextSelector,
+		{ note = false, color }: { note?: boolean; color?: number } = {},
+	) => {
 		engage()
 		pendingOpen.current = { start: selector.start, end: selector.end, note }
-		highlights.change({ intent: "create", tempId: `tmp-${Date.now()}`, selector })
+		highlights.change({ intent: "create", tempId: `tmp-${Date.now()}`, selector, color })
 	}
 	const openNote = (id: string) => {
 		if (resize.blocked(id)) return
@@ -434,7 +437,10 @@ export function ReaderArticle({
 		},
 		[closePopover, asking],
 	)
-	const highlightSelection = (selected: ArticleSelection, options?: { note?: boolean }) => {
+	const highlightSelection = (
+		selected: ArticleSelection,
+		options?: { note?: boolean; color?: number },
+	) => {
 		window.getSelection()?.removeAllRanges()
 		setSelection(null)
 		createHighlight(selected.selector, options)
@@ -920,7 +926,9 @@ export function ReaderArticle({
 						rect={selection.rect}
 						scrollY={selection.scrollY}
 						disabled={updating || highlights.pending}
-						onHighlight={readOnly ? undefined : () => highlightSelection(selection.selection)}
+						onHighlight={
+							readOnly ? undefined : (color) => highlightSelection(selection.selection, { color })
+						}
 						onHighlightWithNote={
 							readOnly ? undefined : () => highlightSelection(selection.selection, { note: true })
 						}

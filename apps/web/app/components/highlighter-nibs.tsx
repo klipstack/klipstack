@@ -12,15 +12,22 @@ export function HighlighterNibs({
 	value,
 	onChange,
 	disabled,
+	groupLabel,
 }: {
-	/** The current color's index. */
+	/** The current color's index; -1 for none (a selection, not yet highlighted). */
 	value: number
 	onChange: (color: number) => void
 	disabled?: boolean
+	/** The group's name; "Highlight color" by default. */
+	groupLabel?: string
 }) {
 	const { t } = useTranslation("reader")
 	return (
-		<div role="group" aria-label={t("highlights.popover.color")} className="flex items-end">
+		<div
+			role="group"
+			aria-label={groupLabel ?? t("highlights.popover.color")}
+			className="flex items-end"
+		>
 			{HIGHLIGHT_COLOR_NAMES.map((name, index) => {
 				const label = t(`highlights.colors.${name}`)
 				const pressed = index === value

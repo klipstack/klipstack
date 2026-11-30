@@ -217,7 +217,7 @@ test("one word can be defined, not highlighted; typing with a selection asks", a
 	await page.setViewportSize({ width: 1440, height: 900 })
 	await open(page)
 	await select(page, "schedule")
-	const highlight = selectionToolbar(page).getByRole("button", { name: "Highlight", exact: true })
+	const highlight = selectionToolbar(page).getByRole("button", { name: "Yellow", exact: true })
 	await expect(highlight).toBeDisabled()
 	// It looks it: dimmed, not just inert.
 	await expect(highlight).toHaveCSS("opacity", "0.4")
@@ -557,7 +557,7 @@ test("turned off in Settings: answers kept are read and deleted, nothing new is 
 	// Nothing new: the toolbar only highlights.
 	await select(page, PASSAGE)
 	await expect(
-		selectionToolbar(page).getByRole("button", { name: "Highlight", exact: true }),
+		selectionToolbar(page).getByRole("button", { name: "Yellow", exact: true }),
 	).toBeVisible()
 	await expect(
 		selectionToolbar(page).getByRole("button", { name: "Ask", exact: true }),
@@ -589,7 +589,7 @@ test("without the feature, the toolbar has no AI", async ({ page }) => {
 	await waitForHydration(page)
 	await select(page, PASSAGE)
 	await expect(
-		selectionToolbar(page).getByRole("button", { name: "Highlight", exact: true }),
+		selectionToolbar(page).getByRole("button", { name: "Yellow", exact: true }),
 	).toBeVisible()
 	await expect(
 		selectionToolbar(page).getByRole("button", { name: "Ask", exact: true }),
