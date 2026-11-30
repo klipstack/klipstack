@@ -426,6 +426,13 @@ export const ArticleDetails = z
 		 * send it.
 		 */
 		via: z.array(SharedVia).optional(),
+		/**
+		 * The feed the article's site announces, to offer following it after the article
+		 * (`POST /feeds`). Null when there is none to offer: feeds are off, the account is lapsed, the
+		 * article came from a feed, or the user follows the site already. Optional because servers
+		 * before 2026-11-29 don't send it.
+		 */
+		feedOffer: z.string().nullable().optional(),
 		images: z.array(ArticleImage),
 		/** Images that only link to the original site. */
 		notStoredImages: z.number().int(),

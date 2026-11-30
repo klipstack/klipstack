@@ -59,6 +59,7 @@ import type { ColorSchemePref } from "@/lib/color-scheme"
 import { afterMarking, withUndone } from "@/lib/draft-undo"
 import { useEditions } from "@/lib/editions"
 import { waitForExtraction } from "@/lib/extraction"
+import { type FeedOffer, feedAfterLoad, feedError } from "@/lib/feed-offer"
 import { finishOnLeave, showFinished } from "@/lib/finish-on-leave"
 import { offerHighlightUndo } from "@/lib/highlight-undo"
 import { minutesLeft } from "@/lib/home"
@@ -89,6 +90,7 @@ import {
 } from "@/lib/reader-files"
 import {
 	clampScale,
+	feedOfferHtml,
 	highlightsJson,
 	localImages,
 	readerHtml,
@@ -105,9 +107,11 @@ import {
 	translationBar,
 	translationMenu,
 } from "@/lib/translation"
+import { openOnTheWeb } from "@/lib/web-pages"
 import type {
 	ContentsEntry,
 	EndAction,
+	FeedAction,
 	PageEnd,
 	PageMessage,
 	PageNote,
@@ -136,6 +140,11 @@ export default function Reader() {
 	const client = state.status === "signed-in" ? state.client : null
 	const editions = useEditions(client)
 	const [article, setArticle] = useState<ArticleDetails | null>(null)
+	// The site's feed, offered after the article (`feedOffer`), and the line's state as it follows.
+	const [feed, setFeed] = useState<FeedOffer | null>(null)
+	// The line as it is now, for a load that started before it changed.
+	const feedNow = useRef(feed)
+	feedNow.current = feed
 	const tags = useTagSheet(client, (changed) => setArticle((a) => a && retagged(a, changed)))
 	const shares = useShareSheet(client)
 	const [page, setPage] = useState<{ uri: string; folder: string } | null>(null)
@@ -374,6 +383,14 @@ export default function Reader() {
 			`window.klipTranslation && window.klipTranslation(${JSON.stringify(barHtml)}); true;`,
 		)
 	}, [barHtml])
+	// The line after the end block, drawn again as following the site's feed goes.
+	const feedHtml = feedOfferHtml(feed)
+	useEffect(() => {
+		if (!loaded.current) return
+		web.current?.injectJavaScript(
+			`window.klipFeed && window.klipFeed(${JSON.stringify(feedHtml)}); true;`,
+		)
+	}, [feedHtml])
 	// A translation on its way: asked after every few seconds. Done, the article opens again,
 	// translated (its title, text and highlights); failed, the bar says so.
 	const pendingTranslation = translation?.status === "pending"
@@ -468,6 +485,8 @@ export default function Reader() {
 				// Its translation and the account's languages: none offline, or from an older server.
 				let translated: ArticleTranslation | null = null
 				let chosen: TranslationLanguages | null = null
+				// The site's feed to follow, online only, as its topics: a kept copy's would go stale.
+				let offer: string | null = null
 				try {
 					details = await client.articles.get(id)
 					if (details.status === "ready") {
@@ -479,6 +498,7 @@ export default function Reader() {
 						])
 						// The copy kept for offline reading is the version the article shows.
 						if (!original) saveArticle(details, stored)
+						offer = details.feedOffer ?? null
 					}
 				} catch (e) {
 					const kept = canUseOffline(e) ? loadArticle(id) : null
@@ -491,6 +511,8 @@ export default function Reader() {
 				setError(null)
 				setArticle(details)
 				setTranslation(translated)
+				const line = feedAfterLoad(feedNow.current, id, offer, details.site ?? hostOf(details.url))
+				setFeed(line)
 				if (chosen) setLanguages(chosen)
 				setNote(details.note ?? "")
 				noteSaveFrom.current(client, details.note ?? "", details.noteUpdatedAt)
@@ -541,6 +563,7 @@ export default function Reader() {
 						stamp: { degrees: stampDegrees(details.id), shown: details.finished },
 						via: details.via,
 						topics,
+						feed: line,
 						translation: translated
 							? translationBar(translated, {
 									languages: chosen ?? NO_LANGUAGES,
@@ -933,6 +956,9 @@ export default function Reader() {
 			case "translation":
 				translationAction(message.action)
 				break
+			case "feed":
+				feedAction(message.action)
+				break
 			case "contents":
 				setContents(message.entries)
 				setSection(-1)
@@ -940,6 +966,22 @@ export default function Reader() {
 			case "section":
 				setSection(message.index)
 				break
+		}
+	}
+
+	/**
+	 * The line after the article: follow the site's feed (`POST /feeds`), as the web reader does.
+	 * Followed, the line says so and stays; refused, it says why and offers it again.
+	 */
+	async function feedAction(action: FeedAction) {
+		if (action === "posts") return openOnTheWeb(`${apiUrl}/feed`)
+		if (!client || !feed || feed.state !== "offer") return
+		setFeed({ ...feed, state: "busy", error: null })
+		try {
+			await client.feeds.follow(feed.url)
+			setFeed((f) => f && { ...f, state: "following" })
+		} catch (e) {
+			setFeed((f) => f && { ...f, state: "offer", error: feedError(e) })
 		}
 	}
 
@@ -1512,6 +1554,9 @@ export default function Reader() {
 						loaded.current = true
 						web.current?.injectJavaScript(
 							`window.klipTranslation && window.klipTranslation(${JSON.stringify(barHtml)}); true;`,
+						)
+						web.current?.injectJavaScript(
+							`window.klipFeed && window.klipFeed(${JSON.stringify(feedHtml)}); true;`,
 						)
 						if (endJson)
 							web.current?.injectJavaScript(`window.klipEnd && window.klipEnd(${endJson}); true;`)

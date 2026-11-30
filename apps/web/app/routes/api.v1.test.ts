@@ -13,6 +13,7 @@ import {
 	eq,
 	highlights,
 	newId,
+	subscriptions,
 	user,
 } from "@klipstack/db"
 import { finishArticle } from "@klipstack/extract"
@@ -1454,6 +1455,28 @@ describe("writes", () => {
 		expect(await client.feeds.unfollow(body.feed.id)).toBeUndefined()
 		expect(await errorOf(client.feeds.unfollow(body.feed.id))).toMatchObject({ status: 404 })
 		expect((await client.feeds.list()).items).toHaveLength(2)
+	})
+
+	it("offers following the article's site feed with its details, until it is followed", async () => {
+		const me = await users.create("API Feed Offer")
+		const { otherUrl } = await seedFeeds(me.email)
+		const article = await insertArticle(me.id, "Offered", "<p>A post.</p>")
+		await db.update(documents).set({ feedUrl: otherUrl }).where(eq(documents.id, article))
+		const { currentVersionId: version } = (await db.query.documents.findFirst({
+			where: eq(documents.id, article),
+		}))!
+		expect((await me.client.articles.get(article)).feedOffer).toBe(otherUrl)
+		// Nothing to read yet (being saved): none, as the web reader shows none.
+		await db.update(documents).set({ currentVersionId: null }).where(eq(documents.id, article))
+		expect((await me.client.articles.get(article)).feedOffer).toBeNull()
+		await db.update(documents).set({ currentVersionId: version }).where(eq(documents.id, article))
+		// Followed as the app follows it from the offer: none the next time.
+		await me.client.feeds.follow(otherUrl)
+		expect((await me.client.articles.get(article)).feedOffer).toBeNull()
+		// Feeds off: none, for a site not followed either.
+		await db.delete(subscriptions).where(eq(subscriptions.userId, me.id))
+		await setPrefs(me.id, { feeds: "off" })
+		expect((await me.client.articles.get(article)).feedOffer).toBeNull()
 	})
 
 	it("feeds turned off: every feed endpoint refuses; turned on, the subscriptions are all there", async () => {

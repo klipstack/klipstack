@@ -10,7 +10,7 @@ import type {
 	searchArticles,
 } from "@klipstack/api-contract"
 import { topicModels } from "~/lib/ai.server"
-import { hasFeature } from "~/lib/features.server"
+import { feedsOn, hasFeature } from "~/lib/features.server"
 import { parse } from "~/lib/note-links"
 import { rateLimit } from "~/lib/rate-limit.server"
 import { appOrigin, articleSummary, readerUrl } from "~/services/article-summary.server"
@@ -22,6 +22,7 @@ import {
 	listDocuments,
 } from "~/services/documents.server"
 import { buildDocumentExport, documentMarkdown } from "~/services/export.server"
+import { feedToOffer } from "~/services/feeds.server"
 import { sharedHighlightIds } from "~/services/highlight-shares.server"
 import { listDocumentHighlights } from "~/services/highlights.server"
 import { type NumberedImages, numberImages } from "~/services/images"
@@ -107,11 +108,13 @@ export const get: Handler<typeof getArticle> = async ({ userId, params }) => {
 	if (!found) throw notFound(NO_ARTICLE)
 	const { document: doc, version } = found
 	const numbered = version ? numberImages(version.html, appOrigin, { label: false }) : NO_IMAGES
-	const [highlights, sizes, backlinks, contentLinks] = await Promise.all([
+	const [highlights, sizes, backlinks, contentLinks, feedOffer] = await Promise.all([
 		listDocumentHighlights(userId, doc.id),
 		storedSizes(userId, numbered),
 		listBacklinks(userId, doc.id),
 		listContentLinks(userId, doc.id),
+		// As the web reader's: with feeds on, for an article there is a version of to read.
+		version && (await feedsOn(userId)) ? feedToOffer(userId, doc) : null,
 	])
 	const article = articleRef(doc)
 	const shared = await sharedHighlightIds(
@@ -170,6 +173,7 @@ export const get: Handler<typeof getArticle> = async ({ userId, params }) => {
 			...via,
 			publishedAt: via.publishedAt?.toISOString() ?? null,
 		})),
+		feedOffer,
 		images: numbered.images.map((image) => {
 			const size = sizes.get(image.assetId)
 			return {

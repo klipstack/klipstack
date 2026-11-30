@@ -2,7 +2,12 @@ import { canonicalText } from "@klipstack/anchor"
 import { NOTE_MAX } from "@klipstack/api-contract/names"
 import { JSDOM } from "jsdom"
 import { describe, expect, it } from "vitest"
-import { type ReaderHighlight, type ReaderPage, readerHtml } from "../lib/reader-html"
+import {
+	feedOfferHtml,
+	type ReaderHighlight,
+	type ReaderPage,
+	readerHtml,
+} from "../lib/reader-html"
 import type { PageMessage, PageSelection } from "./messages"
 import { fieldText, postItSize } from "./takeaway"
 
@@ -659,6 +664,41 @@ describe("the reader page: reading and links", () => {
 		const page = window as unknown as { klipTranslation: (html: string) => void }
 		page.klipTranslation("")
 		expect(bar.innerHTML).toBe("")
+	})
+
+	it("offers the site's feed after the end block, hands its buttons to the app, and redraws it", () => {
+		const { window, messages } = openPage("<p>Text.</p>", [], {
+			feed: { site: "Tom & <b>Jerry</b>", state: "offer", error: null },
+		})
+		const doc = window.document
+		const line = doc.querySelector("#klip-end + #klip-feed")!
+		// The site's name is text, not markup; only Follow is a button.
+		expect(line.textContent).toBe("Tom & <b>Jerry</b> has a feed. Follow")
+		expect(line.querySelector("b")).toBeNull()
+		const tap = (action: string) =>
+			line
+				.querySelector(`[data-feed="${action}"]`)!
+				.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+		tap("follow")
+		const page = window as unknown as { klipFeed: (html: string) => void }
+		page.klipFeed(feedOfferHtml({ site: "Tom", state: "busy", error: null }))
+		// While following, Follow says nothing.
+		tap("follow")
+		page.klipFeed(feedOfferHtml({ site: "Tom", state: "offer", error: "Not reached." }))
+		expect(line.textContent).toBe("Tom has a feed. Follow Not reached.")
+		// A `$` in a name is just a `$`.
+		page.klipFeed(feedOfferHtml({ site: "AT$&T $'s", state: "offer", error: null }))
+		expect(line.textContent).toBe("AT$&T $'s has a feed. Follow")
+		page.klipFeed(feedOfferHtml({ site: "Tom", state: "following", error: "Not reached." }))
+		expect(line.textContent).toBe("Following Tom · See posts")
+		tap("posts")
+		// Neither hides nor shows the controls.
+		expect(messages.filter((m) => m.type === "feed" || m.type === "controls")).toEqual([
+			{ type: "feed", action: "follow" },
+			{ type: "feed", action: "posts" },
+		])
+		page.klipFeed("")
+		expect(line.innerHTML).toBe("")
 	})
 
 	it("opens without the Read stamp on an article not finished", () => {

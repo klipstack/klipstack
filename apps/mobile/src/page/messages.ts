@@ -113,9 +113,13 @@ export type TranslationAction =
 	| "original"
 	| "translation"
 
+/** A button of the line after the end block (`feedOfferHtml`): follow the site's feed, or see its posts. */
+export type FeedAction = "follow" | "posts"
+
 export type PageMessage =
 	| { type: "selection"; selection: PageSelection | null }
 	| { type: "translation"; action: TranslationAction }
+	| { type: "feed"; action: FeedAction }
 	/** `ended`: the end of the article (the end block's top) is on screen. */
 	| { type: "reading"; position: number; ended: boolean; moved: boolean }
 	| { type: "end"; action: EndAction }
@@ -175,4 +179,6 @@ export type PageApi = {
 	klipSection(index: number): void
 	/** Draws the translation bar under the byline again (`translationHtml`); "" takes it away. */
 	klipTranslation(html: string): void
+	/** Draws the line after the end block again (`feedOfferHtml`); "" takes it away. */
+	klipFeed(html: string): void
 }
