@@ -18,8 +18,23 @@ import { copyText } from "@/lib/clipboard"
 import { errorMessage, t } from "@/lib/i18n"
 import type { Colors } from "@/lib/theme"
 
-/** A link tapped in an article: its URL and its text. */
-export type TappedLink = { href: string; text: string }
+/** A link tapped in an article (its URL and its text), or a post in the feed (`post`). */
+export type TappedLink = {
+	href: string
+	text: string
+	/**
+	 * A feed post: what the feed says of it, shown at once, and how it is saved
+	 * (`POST /feed/items/save`, which marks it saved in the feed). Saved, it reads as the article.
+	 */
+	post?: {
+		site: string
+		author: string | null
+		excerpt: string | null
+		savedArticleId: string | null
+		/** Saves it; resolves to its article. */
+		save: () => Promise<string>
+	}
+}
 
 /**
  * What to do with a link in an article, as the web reader's link card: what the page is (its
@@ -133,7 +148,8 @@ function About({
 		}
 	}, [client, link.href])
 
-	const title = preview?.title || link.text || hostOf(link.href)
+	const post = link.post
+	const title = (post && link.text) || preview?.title || link.text || hostOf(link.href)
 	const image = preview?.imageUrl && !imageFailed ? preview.imageUrl : null
 	return (
 		<ScrollView style={styles.about} contentContainerStyle={styles.aboutContent} bounces={false}>
@@ -148,22 +164,23 @@ function About({
 				/>
 			) : null}
 			<Text style={[styles.site, { color: colors.mutedFg }]} numberOfLines={1}>
-				{preview?.siteName || hostOf(link.href)}
+				{post?.site || preview?.siteName || hostOf(link.href)}
 			</Text>
 			<Text style={[styles.title, { color: colors.fg }]} numberOfLines={3}>
 				{title}
 			</Text>
-			{preview?.author ? (
+			{post?.author || preview?.author ? (
 				<Text style={[styles.author, { color: colors.mutedFg }]} numberOfLines={1}>
-					{preview.author}
+					{post?.author || preview?.author}
 				</Text>
 			) : null}
-			{preview?.description ? (
+			{post?.excerpt || preview?.description ? (
 				<Text style={[styles.description, { color: colors.mutedFg }]} numberOfLines={4}>
-					{preview.description}
+					{post?.excerpt || preview?.description}
 				</Text>
 			) : null}
-			{preview === undefined ? (
+			{/* A post's words are known: only its picture may still come. */}
+			{preview === undefined && !post ? (
 				<View accessibilityLabel={t("library.link.loadingPreview")} style={styles.placeholder}>
 					<View style={[styles.bar, { backgroundColor: colors.muted }]} />
 					<View style={[styles.bar, styles.shortBar, { backgroundColor: colors.muted }]} />
@@ -185,10 +202,18 @@ function SaveRow({
 	onRead: (id: string) => void
 	colors: Colors
 }) {
-	const [saved, setSaved] = useState<Saved>({ state: "checking" })
+	const post = link.post
+	// A post's feed says whether it is saved: no need to ask.
+	const [saved, setSaved] = useState<Saved>(
+		post
+			? post.savedArticleId
+				? { state: "saved", id: post.savedArticleId, justSaved: false }
+				: { state: "unsaved" }
+			: { state: "checking" },
+	)
 
 	useEffect(() => {
-		if (!client) return
+		if (!client || post) return
 		let live = true
 		client.articles
 			.lookup([link.href])
@@ -202,14 +227,18 @@ function SaveRow({
 		return () => {
 			live = false
 		}
-	}, [client, link.href])
+	}, [client, link.href, post])
 
-	async function save() {
+	/** Saves it, and with `read`, opens it in the reader once saved. */
+	async function save(read = false) {
 		if (!client) return
 		setSaved({ state: "saving" })
 		try {
-			const { article } = await client.articles.save({ url: link.href })
-			setSaved({ state: "saved", id: article.id, justSaved: true })
+			const id = post
+				? await post.save()
+				: (await client.articles.save({ url: link.href })).article.id
+			setSaved({ state: "saved", id, justSaved: true })
+			if (read) onRead(id)
 		} catch (e) {
 			setSaved({ state: "failed", message: errorMessage(e) })
 		}
@@ -249,7 +278,20 @@ function SaveRow({
 		)
 	return (
 		<>
-			<Row label={t("library.link.save")} symbol="plus.circle" colors={colors} onPress={save} />
+			<Row
+				label={t("library.link.save")}
+				symbol="plus.circle"
+				colors={colors}
+				onPress={() => void save()}
+			/>
+			{post ? (
+				<Row
+					label={t("library.link.saveRead")}
+					symbol="book"
+					colors={colors}
+					onPress={() => void save(true)}
+				/>
+			) : null}
 			{saved.state === "failed" ? (
 				<Text style={[styles.error, { color: colors.danger }]}>{saved.message}</Text>
 			) : null}

@@ -67,6 +67,17 @@ export default function Places() {
 	useEffect(loadTopics, [loadTopics])
 	useFocusEffect(loadTopics)
 
+	// The feed, for an account with feeds on (Settings → Features on the web). Off or not loaded: no row.
+	const [feeds, setFeeds] = useState(false)
+	const loadFeeds = useCallback(() => {
+		client
+			?.me()
+			.then((me) => setFeeds(me.feeds))
+			.catch(() => {})
+	}, [client])
+	useEffect(loadFeeds, [loadFeeds])
+	useFocusEffect(loadFeeds)
+
 	return (
 		<ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
 			<PlaceGroup colors={colors}>
@@ -88,6 +99,14 @@ export default function Places() {
 					href="/library/archive"
 					colors={colors}
 				/>
+				{feeds ? (
+					<PlaceRow
+						title={t("library.places.feed")}
+						icon="dot.radiowaves.up.forward"
+						href="/feed"
+						colors={colors}
+					/>
+				) : null}
 			</PlaceGroup>
 			<PlaceGroup colors={colors}>
 				{/* What was finished, by day, week and month: the web's sidebar's Your reading. */}
