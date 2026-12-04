@@ -5,8 +5,8 @@ packages:
 # found and pulled within days. To take an urgent security fix sooner, list the package below.
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
-  # GHSA-w4xr-hqv8-ch44 and two others (published 2026-11-10). Remove once 1.4.3 is a week old (2026-11-11).
-  - node-forge@1.4.3
+  # GHSA-ghv9-86vm-4v8m (critical, Windows only). Remove once 7.1.0 is a week old (2026-12-05).
+  - cross-spawn@7.1.0
 overrides:
   "@esbuild-kit/core-utils>esbuild": "0.25.12"
   "@jimp/core>phin": "3.7.1"
@@ -14,8 +14,14 @@ overrides:
   "@expo/plist@0.0.18>@xmldom/xmldom": "^0.8.15"
   "@bacons/xcode>uuid": "^11.1.1"
   "xcode>uuid": "^11.1.1"
-  # The Expo CLI (and its code signing) allows node-forge 1.4.0, which has advisories fixed in 1.4.3.
-  "node-forge@<1.4.3": "^1.4.3"
+  # The Expo CLI (and its code signing) allows node-forge 1.4.0, which has advisories fixed in 1.4.4.
+  "node-forge@<1.4.4": "^1.4.4"
+  # Advisories fixed within the same major, which Expo, Metro and Vitest have not taken yet:
+  # cross-spawn GHSA-ghv9-86vm-4v8m, ws GHSA-37g9-w4hg-h9qr, terser GHSA-6jpm-p5cq-9q44.
+  "cross-spawn@<7.1.0": "^7.1.0"
+  "ws@>=7 <7.5.14": "^7.5.14"
+  "ws@>=8 <8.23.0": "^8.23.0"
+  "terser@<5.51.3": "^5.51.3"
 auditConfig:
   ignoreGhsas:
     # glob through Expo's config tooling: an aborted walk keeps reading. Expo never passes a signal.
@@ -24,6 +30,11 @@ auditConfig:
     # minimatch under that glob: an attacker's pattern with **/../ amplifies. Expo's patterns are
     # its own fixed strings. Fixed only in minimatch 11; remove both once Expo takes glob 14.
     - GHSA-g3hv-75wg-m249
+    # The same glob and minimatch again: unbounded brace expansion in `ignore` patterns, and
+    # minimatch.escape() output matching more than its input. Expo's patterns are its own fixed
+    # strings, on the developer's machine. Fixed only in glob 14 and minimatch 11, like those above.
+    - GHSA-qxr8-q827-836c
+    - GHSA-c859-jr93-m5j4
     # braces through @expo/cli's file map: a deeply nested glob exhausts the stack. Only Metro's
     # own patterns reach it, on the developer's machine; it never ships. No fixed version exists.
     - GHSA-vfj7-8cjw-p6xm
