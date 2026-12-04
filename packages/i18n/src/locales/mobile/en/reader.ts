@@ -39,8 +39,6 @@ export default {
 		retry: "Couldn't try again",
 		notRestored: "Not restored",
 		notHighlighted: "Not highlighted",
-		colorNotChanged: "Color not changed",
-		highlightNotChanged: "Highlight not changed",
 	},
 	noteChanged: {
 		title: "Note Changed Elsewhere",
@@ -306,6 +304,10 @@ export default {
 		limit: "You shared as many highlights as you can this month.",
 		linkFailed: "The link didn't change. Try again.",
 		removed: "This highlight was taken down after a report, and can't be shared.",
+	},
+	offline: {
+		notSynced: "A change couldn't sync: {{error}}",
+		waiting: "Saved on this phone",
 	},
 	highlightUndo: {
 		deleted: "Highlight deleted",

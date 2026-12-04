@@ -5,6 +5,7 @@ import { createContext, type ReactNode, use, useEffect, useMemo, useState } from
 import { CLIENT, DEFAULT_API_URL, DEV_APP_REFRESH_TOKEN, USER_AGENT } from "./config"
 import { refresh, revoke, SignedOutError } from "./oauth"
 import { forgetOffline } from "./offline-download"
+import { forgetOutbox, startOutbox } from "./outbox-store"
 import {
 	clearSession,
 	markSeeded,
@@ -60,6 +61,8 @@ function createAuth(setState: (state: AuthState) => void) {
 		await clearSession()
 		forgetNextUp()
 		forgetOffline()
+		// Changes made here and not sent yet go with the session: the next account must not send them.
+		forgetOutbox()
 		forgetListChoices()
 		await Image.clearDiskCache().catch(() => false)
 		signedOut()
@@ -180,6 +183,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 		// Whatever fails, the launch screen must give way.
 		actions.load().catch(() => setState({ status: "signed-out" }))
 	}, [actions])
+
+	// Sends the changes made offline while signed in.
+	const client = state.status === "signed-in" ? state.client : null
+	useEffect(() => (client ? startOutbox(client) : undefined), [client])
 
 	const auth = useMemo<Auth>(
 		() => ({

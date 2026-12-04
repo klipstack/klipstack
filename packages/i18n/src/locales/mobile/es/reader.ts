@@ -36,8 +36,6 @@ export default {
 		retry: "No se pudo volver a intentar",
 		notRestored: "No se restauró",
 		notHighlighted: "No se subrayó",
-		colorNotChanged: "No se cambió el color",
-		highlightNotChanged: "No se cambió el subrayado",
 	},
 	noteChanged: {
 		title: "La nota cambió en otro lugar",
@@ -295,6 +293,10 @@ export default {
 		limit: "Ya compartiste todos los subrayados que puedes este mes.",
 		linkFailed: "El enlace no cambió. Inténtalo de nuevo.",
 		removed: "Este subrayado se retiró tras una denuncia y no se puede compartir.",
+	},
+	offline: {
+		notSynced: "Un cambio no se pudo sincronizar: {{error}}",
+		waiting: "Guardado en este teléfono",
 	},
 	highlightUndo: {
 		deleted: "Subrayado eliminado",
