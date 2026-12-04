@@ -351,6 +351,12 @@ export const createHighlight = defineEndpoint({
 		"Highlights a passage by its text, or by its place. A passage that appears more than once needs `occurrence` or its place.",
 	params,
 	body: z.object({
+		/**
+		 * The highlight's id, made by the client (a UUID, v7 preferred), so one made offline can be
+		 * changed before it is sent. Sending the same id again answers the highlight already made; an
+		 * id that is another highlight's is refused (`invalid_request`).
+		 */
+		id: Id.optional(),
 		/** The passage as it reads in the article; Markdown symbols, whitespace, quote marks and case may differ. */
 		quote: z.string().trim().min(1).max(QUOTE_MAX),
 		/** 1 = first in reading order; see `409 ambiguous_quote`. */

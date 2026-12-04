@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto"
 import { NOTE_MAX } from "@klipstack/api-contract"
-import { db, documents, documentVersions, eq, highlights, user as userTable } from "@klipstack/db"
+import {
+	db,
+	documents,
+	documentVersions,
+	eq,
+	highlights,
+	newId,
+	user as userTable,
+} from "@klipstack/db"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { env } from "~/lib/env.server"
 import { appOrigin } from "~/services/article-summary.server"
@@ -77,6 +85,79 @@ describe("createHighlight", () => {
 		await expect(
 			createHighlight(userId, id, { exact: "charlie delta", occurrence: 3 }),
 		).rejects.toMatchObject({ code: "ambiguous_quote", message: /only 2 occurrences/ })
+	})
+
+	it("takes the id a phone made offline, and answers a second send with the same highlight", async () => {
+		const id = await article()
+		const highlightId = newId()
+		const first = await createHighlight(userId, id, { id: highlightId, exact: "Hotel india" })
+		expect(first.id).toBe(highlightId)
+		// Sent again (the answer never reached the phone), with a different color even.
+		const again = await createHighlight(userId, id, {
+			id: highlightId,
+			exact: "Hotel india",
+			color: 2,
+		})
+		expect(again).toMatchObject({ id: highlightId, color: first.color })
+		const rows = await db.select().from(highlights).where(eq(highlights.documentId, id))
+		expect(rows).toHaveLength(1)
+		// The same id on another article is someone else's highlight: refused, nothing written.
+		const other = await article()
+		await expect(
+			createHighlight(userId, other, { id: highlightId, exact: "Alpha bravo" }),
+		).rejects.toMatchObject({ code: "invalid_request" })
+		expect(await db.select().from(highlights).where(eq(highlights.documentId, other))).toHaveLength(
+			0,
+		)
+	})
+
+	it("answers a resent id with the user's own highlight, and never another's", async () => {
+		const id = await article()
+		// Two sends at once (a phone timing out and sending again): one highlight, both answered.
+		const highlightId = newId()
+		const both = await Promise.all(
+			[1, 2].map(() => createHighlight(userId, id, { id: highlightId, exact: "Hotel india" })),
+		)
+		expect(both.map((h) => h.id)).toEqual([highlightId, highlightId])
+		expect(await db.select().from(highlights).where(eq(highlights.documentId, id))).toHaveLength(1)
+		// Deleted since: gone, not someone else's.
+		await deleteHighlight(userId, highlightId)
+		await expect(
+			createHighlight(userId, id, { id: highlightId, exact: "Hotel india" }),
+		).rejects.toMatchObject({ code: "not_found" })
+		// Another user's id: refused, and their highlight stays theirs.
+		const stranger = `${userId}-stranger`
+		await db
+			.insert(userTable)
+			.values({ id: stranger, name: "Other", email: `${stranger}@example.com` })
+		try {
+			const theirs = newId()
+			await db.insert(highlights).values({
+				id: theirs,
+				userId: stranger,
+				documentId: id,
+				versionId: (await db.select().from(documents).where(eq(documents.id, id)))[0]!
+					.currentVersionId!,
+				startOffset: 0,
+				endOffset: 5,
+				exact: "Alpha",
+			})
+			await expect(
+				createHighlight(userId, id, { id: theirs, exact: "Alpha bravo" }),
+			).rejects.toMatchObject({ code: "invalid_request" })
+			const [row] = await db.select().from(highlights).where(eq(highlights.id, theirs))
+			expect(row).toMatchObject({ userId: stranger, exact: "Alpha" })
+		} finally {
+			await db.delete(userTable).where(eq(userTable.id, stranger))
+		}
+		// Its article in the trash: not_found, as without an id.
+		const trashed = await article()
+		const kept = newId()
+		await createHighlight(userId, trashed, { id: kept, exact: "Hotel india" })
+		await trashArticles(userId, [trashed])
+		await expect(
+			createHighlight(userId, trashed, { id: kept, exact: "Hotel india" }),
+		).rejects.toMatchObject({ code: "not_found" })
 	})
 
 	it("reads a quote without its Markdown, stores note links, and refuses what is not there", async () => {

@@ -20,6 +20,7 @@ import {
 	deleteHighlight as removeHighlight,
 	getHighlightWithArticle,
 	HIGHLIGHT_COLORS,
+	highlightOf,
 	type HighlightInput,
 	resizeHighlight as moveHighlight,
 	restoreHighlight as bringBack,
@@ -49,6 +50,11 @@ const HighlightNote = z.string().max(HIGHLIGHT_NOTE_MAX).refine(withoutNul, NUL_
 // ---- highlights ----
 
 const NewHighlight = z.object({
+	/**
+	 * Made by the client, so a highlight made offline has its id before it reaches the server.
+	 * Sending it again answers the highlight already made.
+	 */
+	id: Id.optional(),
 	/** The passage as it reads in the article; whitespace, quote marks and case may differ. */
 	exact: z
 		.string()
@@ -78,8 +84,16 @@ export async function createHighlight(
 	articleId: string,
 	input: NewHighlight,
 ): Promise<Highlight> {
-	const { occurrence, note, ...passage } = parseInput(NewHighlight, input)
+	const { id, occurrence, note, ...passage } = parseInput(NewHighlight, input)
 	const documentId = one(articleId)
+	/** The highlight a send with this id made before: answered again, or gone since. */
+	const madeBefore = async () => {
+		const made = id ? await highlightOf(userId, documentId, id) : null
+		if (made?.deletedAt) throw notFound(NO_HIGHLIGHT)
+		return made
+	}
+	const made = await madeBefore()
+	if (made) return made
 	await checkMayAdd(userId)
 	const fields: Omit<HighlightInput, "exact"> = {
 		prefix: passage.prefix,
@@ -88,7 +102,7 @@ export async function createHighlight(
 		note: note ? noteText(note) : note,
 	}
 	const create = (exact: string, at: { start?: number; end?: number }) =>
-		insertHighlight({ userId, documentId, input: { ...fields, exact, ...at } })
+		insertHighlight({ userId, documentId, input: { ...fields, id, exact, ...at } })
 	let exact = passage.exact
 	let result = await create(exact, { start: passage.start, end: passage.end })
 	const plain = plainQuote(exact)
@@ -108,6 +122,12 @@ export async function createHighlight(
 			throw notFound(NO_ARTICLE)
 		case "not_ready":
 			throw new AppError("not_ready", "The article text is not available yet. Try again later.")
+		case "id_taken": {
+			// The same id sent twice at once: the other send made it.
+			const other = await madeBefore()
+			if (other) return other
+			throw new AppError("invalid_request", "That id is another highlight's. Make a new one.")
+		}
 		case "no_match":
 			throw new AppError(
 				"no_match",

@@ -137,6 +137,8 @@ export async function resizeHighlight(input: ResizeInput): Promise<ResizeResult>
 }
 
 export interface HighlightInput {
+	/** Made by the client (a phone offline); the server makes one otherwise. */
+	id?: string
 	exact: string
 	prefix?: string
 	suffix?: string
@@ -149,6 +151,8 @@ export interface HighlightInput {
 export type CreateResult =
 	| { ok: true; highlight: Highlight }
 	| { ok: false; error: "not_found" | "not_ready" | "no_match" }
+	/** The id given is another highlight's. */
+	| { ok: false; error: "id_taken" }
 	| { ok: false; error: "ambiguous"; candidates: Array<{ start: number; end: number }> }
 
 /** A document version's canonical text (what highlight offsets index into). */
@@ -191,6 +195,7 @@ export async function createHighlight({
 		const [created] = await tx
 			.insert(highlights)
 			.values({
+				...(input.id ? { id: input.id } : {}),
 				documentId,
 				userId,
 				versionId: version.id,
@@ -202,8 +207,9 @@ export async function createHighlight({
 				color,
 				note: input.note?.trim() || null,
 			})
+			.onConflictDoNothing({ target: highlights.id })
 			.returning(highlightColumns)
-		if (!created) throw new Error("highlight insert returned nothing")
+		if (!created) return null
 		if (created.note)
 			await syncNoteLinks(
 				{ userId, fromDocumentId: documentId, highlightId: created.id, text: created.note },
@@ -211,7 +217,32 @@ export async function createHighlight({
 			)
 		return created
 	})
-	return { ok: true, highlight: row }
+	return row ? { ok: true, highlight: row } : { ok: false, error: "id_taken" }
+}
+
+/**
+ * The user's highlight with this id on this article, deleted or not (`deletedAt`), while the
+ * article is out of the trash; null otherwise, another user's included.
+ */
+export async function highlightOf(
+	userId: string,
+	documentId: string,
+	id: string,
+): Promise<Highlight | null> {
+	const [row] = await db
+		.select(highlightColumns)
+		.from(highlights)
+		.innerJoin(documents, eq(documents.id, highlights.documentId))
+		.where(
+			and(
+				eq(highlights.id, id),
+				eq(highlights.userId, userId),
+				eq(highlights.documentId, documentId),
+				isNull(documents.deletedAt),
+			),
+		)
+		.limit(1)
+	return row ?? null
 }
 
 export function clampColor(color: number | undefined): number {
