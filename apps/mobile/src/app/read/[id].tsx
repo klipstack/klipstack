@@ -6,7 +6,6 @@ import type {
 	ArticleTopics,
 	ArticleTranslation,
 	Highlight,
-	KlipstackClient,
 } from "@klipstack/sdk"
 import { createNoteAutosave, type NoteSaveStatus } from "@klipstack/sdk/note-autosave"
 import { router, Stack, useLocalSearchParams } from "expo-router"
@@ -50,7 +49,7 @@ import { useShareSheet } from "@/components/share-sheet"
 import { useTagSheet } from "@/components/tag-sheet"
 import { useAiCards } from "@/lib/ai-cards"
 import { createConsentGate } from "@/lib/ai-consent"
-import { showToast, track } from "@/lib/article-changes"
+import { showToast, TOAST_MS, track } from "@/lib/article-changes"
 import type { Meta } from "@/lib/article-meta"
 import { retagged } from "@/lib/article-tags"
 import { useAuth } from "@/lib/auth"
@@ -61,11 +60,10 @@ import { useEditions } from "@/lib/editions"
 import { waitForExtraction } from "@/lib/extraction"
 import { type FeedOffer, feedAfterLoad, feedError } from "@/lib/feed-offer"
 import { finishOnLeave, showFinished } from "@/lib/finish-on-leave"
-import { offerHighlightUndo } from "@/lib/highlight-undo"
+import { NOTE_UNDO_MS } from "@/lib/highlight-undo"
 import { minutesLeft } from "@/lib/home"
 import { errorMessage, t } from "@/lib/i18n"
 import { inTime } from "@/lib/in-time"
-import { guardNoteSaves, type SavedNote } from "@/lib/note-guard"
 import {
 	canUseOffline,
 	loadArticle,
@@ -74,6 +72,8 @@ import {
 	saveArticle,
 	type StoredHtml,
 } from "@/lib/offline"
+import { applyChange, type Change, noteWithWaiting, overlay, type TheirNote } from "@/lib/outbox"
+import { flushOutbox, getOutbox, newHighlightId, onOutcome, queueChange } from "@/lib/outbox-store"
 import { stampDegrees } from "@/lib/post-it"
 import { useReadAloud } from "@/lib/read-aloud"
 import { useReaderAi } from "@/lib/reader-ai"
@@ -188,9 +188,6 @@ export default function Reader() {
 	const [noteStatus, setNoteStatus] = useState<NoteSaveStatus>("idle")
 	const noteSave = useRef<ReturnType<typeof createNoteAutosave> | null>(null)
 	const flushNote = () => void noteSave.current?.flush()
-	// Which note the next save replaces: a note changed elsewhere meanwhile is never written over
-	// unseen (src/lib/note-guard.ts).
-	const noteGuard = useRef<ReturnType<typeof guardNoteSaves> | null>(null)
 	// Moves when the note is replaced here by the one saved elsewhere: the end block's post-it shows
 	// it even while it is written in (`PageNote.rev`).
 	const [noteRev, setNoteRev] = useState(0)
@@ -499,13 +496,24 @@ export default function Reader() {
 						if (!original) saveArticle(details, stored)
 						offer = details.feedOffer ?? null
 					}
+					// The note's date as the server has it now: what the next note change replaces.
+					getOutbox().noteRead(id, details.noteUpdatedAt)
 				} catch (e) {
+					// The kept copy's note may be older than one written since: its date says nothing.
 					const kept = canUseOffline(e) ? loadArticle(id) : null
 					if (!kept) throw lostConnection(e) ? new Error(NOT_KEPT) : e
 					details = kept.details
 					stored = kept.stored
 				}
 				if (!live) return
+				// The changes made on this phone and not sent yet show over what the server sent.
+				const outbox = getOutbox()
+				const waiting = outbox.entries(id)
+				details = {
+					...details,
+					highlights: overlay(details.highlights, waiting),
+					note: noteWithWaiting(details.note, waiting),
+				}
 				// The article as it is now: a failure of a load before it no longer says anything.
 				setError(null)
 				setArticle(details)
@@ -514,7 +522,10 @@ export default function Reader() {
 				setFeed(line)
 				if (chosen) setLanguages(chosen)
 				setNote(details.note ?? "")
-				noteSaveFrom.current(client, details.note ?? "", details.noteUpdatedAt)
+				noteSaveFrom.current(details.note ?? "")
+				// A note refused while no reader was open (sent from elsewhere in the app) asks now.
+				const held = outbox.noteConflict(id)
+				if (held) noteChangedFrom.current(held)
 				setEditionNote(details.editionNote ?? "")
 				editionSave.current?.dispose()
 				editionSave.current = createNoteAutosave({
@@ -544,8 +555,10 @@ export default function Reader() {
 							position,
 							cycle: details.readingCycle ?? 0,
 							open: () => client.articles.open(id),
-							save: (at, cycle, listened) =>
-								client.articles.setPosition(id, at, { cycle, listened }),
+							// Kept on the phone and sent when it can be: it never fails here.
+							save: async (at, cycle, listened) => {
+								queueChange({ kind: "position.set", articleId: id, position: at, cycle, listened })
+							},
 						})
 				versionId.current = stored.versionId
 				text.current = sampleText(stored.html)
@@ -720,23 +733,26 @@ export default function Reader() {
 		setGeneration((n) => n + 1)
 	}
 
-	/** The note's autosave, from `initial`, saved when it was `at` (undefined: not known). */
-	function startNoteSave(c: KlipstackClient, initial: string, at: string | null | undefined) {
+	/**
+	 * The note's autosave, from `initial`: each save is kept on the phone and sent when it can be
+	 * (src/lib/outbox.ts), over the note the server had when it was read.
+	 */
+	function startNoteSave(initial: string) {
 		noteSave.current?.dispose()
-		const guard = guardNoteSaves({
-			at,
-			send: (text, expected) => c.articles.setNote(id, text.trim() ? text : null, expected),
-			onChanged: (now) => noteChanged(c, now),
+		noteSave.current = createNoteAutosave({
+			initial,
+			onStatus: setNoteStatus,
+			save: async (text) => {
+				queueChange({ kind: "note.set", articleId: id, note: text.trim() ? text : null })
+			},
 		})
-		noteGuard.current = guard
-		noteSave.current = createNoteAutosave({ initial, onStatus: setNoteStatus, save: guard.save })
 	}
 
 	/**
-	 * The note changed elsewhere since it was read, and this save was refused: the reader chooses,
+	 * The note changed elsewhere since it was read, and this one was refused: the reader chooses,
 	 * as in the web's Notebook. The saved note replaces theirs, or theirs goes over it, knowingly.
 	 */
-	function noteChanged(c: KlipstackClient, now: SavedNote) {
+	function noteChanged(now: TheirNote) {
 		if (askingNote.current || !mounted.current) return
 		askingNote.current = true
 		Alert.alert(
@@ -747,10 +763,11 @@ export default function Reader() {
 					text: t("reader.noteChanged.useSaved"),
 					onPress: () => {
 						askingNote.current = false
+						getOutbox().resolveNote(id, "saved")
 						const text = now.note ?? ""
 						setNote(text)
 						setNoteRev((n) => n + 1)
-						startNoteSave(c, text, now.noteUpdatedAt)
+						startNoteSave(text)
 						setNoteStatus("idle")
 					},
 				},
@@ -758,14 +775,46 @@ export default function Reader() {
 					text: t("reader.noteChanged.keepMine"),
 					onPress: () => {
 						askingNote.current = false
-						noteGuard.current?.replaces(now.noteUpdatedAt)
-						flushNote()
+						getOutbox().resolveNote(id, "mine")
+						void flushOutbox()
 					},
 				},
 			],
 			{ cancelable: false },
 		)
 	}
+
+	const noteChangedFrom = useRef(noteChanged)
+	noteChangedFrom.current = noteChanged
+
+	// What happens to this article's changes once sent: a note written elsewhere asks, a refusal
+	// says so, and a highlight made here takes its place in reading order once the server has it.
+	const outcomeFor = useRef<(outcome: Parameters<Parameters<typeof onOutcome>[0]>[0]) => void>(
+		() => {},
+	)
+	outcomeFor.current = (outcome) => {
+		if (outcome.kind === "stopped" || outcome.entry.change.articleId !== id) return
+		if (outcome.kind === "conflict") return noteChanged(outcome.theirs)
+		if (outcome.kind === "failed") {
+			showToast({ message: t("reader.offline.notSynced", { error: errorMessage(outcome.error) }) })
+			getOutbox().dismissFailed(id)
+			return void reloadHighlights()
+		}
+		if (outcome.entry.change.kind === "highlight.create") void reloadHighlights()
+	}
+	useEffect(() => onOutcome((outcome) => outcomeFor.current(outcome)), [])
+
+	// Whether this article's note is still only on this phone.
+	const [noteWaiting, setNoteWaiting] = useState(false)
+	useEffect(() => {
+		const outbox = getOutbox()
+		const check = () =>
+			setNoteWaiting(
+				outbox.entries(id).some((e) => e.change.kind === "note.set" && e.state !== "failed"),
+			)
+		check()
+		return outbox.subscribe(check)
+	}, [id])
 
 	const noteSaveFrom = useRef(startNoteSave)
 	noteSaveFrom.current = startNoteSave
@@ -1018,29 +1067,44 @@ export default function Reader() {
 		if (!quote) return
 		setSaving(true)
 		try {
-			const created = await client.highlights.create(
-				article.id,
-				picked
-					? {
+			// With its place on the page, it is made here and sent when it can be, so highlighting
+			// works without a connection. Without one, the server must find the quote.
+			const created = picked
+				? {
+						highlight: queued({
+							id: newHighlightId(),
 							quote,
-							start: picked.start,
-							end: picked.end,
+							note: null,
+							color: "yellow",
+							createdAt: new Date().toISOString(),
+							article: {
+								id: article.id,
+								title: article.title,
+								site: article.site,
+								author: article.author,
+								url: article.url,
+							},
 							prefix: picked.prefix,
 							suffix: picked.suffix,
-						}
-					: { quote },
-			)
+							start: picked.start,
+							end: picked.end,
+						}),
+					}
+				: await client.highlights.create(article.id, { quote })
 			web.current?.injectJavaScript(
 				"window.klipClearSelection && window.klipClearSelection(); true;",
 			)
-			setArticle((current) =>
-				current ? { ...current, highlights: [...current.highlights, created.highlight] } : current,
-			)
+			if (!picked)
+				setArticle((current) =>
+					current
+						? { ...current, highlights: [...current.highlights, created.highlight] }
+						: current,
+				)
 			// Its card opens, as the web's toolbar does: a color, a note, or Ask, straight away.
 			aiCards.close()
 			setWriting(note ? created.highlight.id : null)
 			setEditing(created.highlight.id)
-			void reloadHighlights()
+			if (!picked) void reloadHighlights()
 			reading.current?.engage()
 		} catch (e) {
 			Alert.alert(t("reader.failed.notHighlighted"), errorMessage(e))
@@ -1049,12 +1113,20 @@ export default function Reader() {
 		}
 	}
 
-	// The API lists highlights in reading order; a new one was added at the end.
+	/** Shows a highlight made here at once, and keeps it to send. */
+	function queued(made: Highlight): Highlight {
+		changeLocally({ kind: "highlight.create", articleId: id, shown: made })
+		return made
+	}
+
+	// The API lists highlights in reading order; a new one was added at the end. Those still on
+	// this phone show over the server's.
 	async function reloadHighlights() {
-		if (!client || !article) return
-		const details = await client.articles.get(article.id).catch(() => null)
-		if (details)
-			setArticle((current) => (current ? { ...current, highlights: details.highlights } : current))
+		if (!client) return
+		const details = await client.articles.get(id).catch(() => null)
+		if (!details) return
+		const highlights = overlay(details.highlights, getOutbox().entries(id))
+		setArticle((current) => (current ? { ...current, highlights } : current))
 	}
 
 	function showHighlight(highlightId: string) {
@@ -1162,101 +1234,75 @@ export default function Reader() {
 		})
 	}
 
-	/** Applies a change to one highlight now, and undoes it if the API refuses it. */
-	async function changeHighlight(
-		highlightId: string,
-		change: (list: Highlight[]) => Highlight[],
-		send: () => Promise<unknown>,
-		failure: string,
-	) {
-		if (!article) return
-		const before = article.highlights
+	/** Shows a change to the highlights at once, and keeps it to send when the server can be reached. */
+	function changeLocally(change: Change) {
 		setArticle((current) =>
-			current ? { ...current, highlights: change(current.highlights) } : current,
+			current ? { ...current, highlights: applyChange(current.highlights, change) } : current,
 		)
-		try {
-			await send()
-		} catch (e) {
-			setArticle((current) => (current ? { ...current, highlights: before } : current))
-			Alert.alert(failure, errorMessage(e))
-		}
+		queueChange(change)
 	}
 
 	function setHighlightColor(highlightId: string, color: HighlightColor) {
-		if (!client) return
-		void changeHighlight(
-			highlightId,
-			(list) => list.map((h) => (h.id === highlightId ? { ...h, color } : h)),
-			() => client.highlights.update(highlightId, { color }),
-			t("reader.failed.colorNotChanged"),
-		)
+		changeLocally({ kind: "highlight.update", articleId: id, highlightId, change: { color } })
 	}
 
-	/** Its new ends, from the page's handles: shown at once, put back if the API refuses them. */
+	/** Its new ends, from the page's handles: from the place the server had, in the version shown. */
 	function resizeHighlight(moved: Extract<PageMessage, { type: "resize" }>) {
 		const version = versionId.current
-		if (!client || !version) return
+		if (!version) return
 		const { start, end, quote, previous } = moved
-		void changeHighlight(
-			moved.id,
-			(list) => list.map((h) => (h.id === moved.id ? { ...h, start, end, quote } : h)),
-			async () => {
-				const saved = await client.highlights.resize(moved.id, {
-					versionId: version,
-					start,
-					end,
-					quote,
-					previous,
-				})
-				setArticle((current) =>
-					current
-						? {
-								...current,
-								highlights: current.highlights.map((h) =>
-									h.id === moved.id ? saved.highlight : h,
-								),
-							}
-						: current,
-				)
-			},
-			t("reader.failed.highlightNotChanged"),
-		)
+		changeLocally({
+			kind: "highlight.resize",
+			articleId: id,
+			highlightId: moved.id,
+			body: { versionId: version, start, end, quote, previous },
+		})
 	}
 
 	async function saveHighlightNote(highlightId: string, highlightNote: string | null) {
-		if (!client) return
-		await client.highlights.update(highlightId, { note: highlightNote })
-		setArticle((current) =>
-			current
-				? {
-						...current,
-						highlights: current.highlights.map((h) =>
-							h.id === highlightId ? { ...h, note: highlightNote } : h,
-						),
-					}
-				: current,
-		)
+		changeLocally({
+			kind: "highlight.update",
+			articleId: id,
+			highlightId,
+			change: { note: highlightNote },
+		})
 	}
 
-	// Gone at once, with its note; the toast's Undo brings both back, as on the web.
+	// Gone at once, with its note; the toast's Undo brings both back, as on the web. Offline too:
+	// one the server never had is made again, any other restored.
 	function deleteHighlight(target: Highlight) {
-		if (!client) return
 		setEditing(null)
-		const deleting = client.highlights.delete(target.id)
-		void changeHighlight(
-			target.id,
-			(list) => list.filter((h) => h.id !== target.id),
-			() => deleting,
-			t("common.failed.notDeleted"),
-		)
-		offerHighlightUndo(client, target, deleting, (back) => {
-			setArticle((current) =>
-				current && !current.highlights.some((h) => h.id === back.id)
-					? { ...current, highlights: [...current.highlights, back] }
-					: current,
+		const unsent = getOutbox()
+			.entries(id)
+			.some(
+				(e) =>
+					e.state === "pending" &&
+					e.change.kind === "highlight.create" &&
+					e.change.shown.id === target.id,
 			)
-			void reloadHighlights()
-		})
+		changeLocally({ kind: "highlight.delete", articleId: id, highlightId: target.id })
+		showToast(
+			{
+				message: target.note
+					? t("reader.highlightUndo.deletedWithNote")
+					: t("reader.highlightUndo.deleted"),
+				action: {
+					label: t("common.actions.undo"),
+					run: () =>
+						changeLocally(
+							unsent
+								? { kind: "highlight.create", articleId: id, shown: target }
+								: {
+										kind: "highlight.restore",
+										articleId: id,
+										highlightId: target.id,
+										shown: target,
+									},
+						),
+				},
+			},
+			target.note ? NOTE_UNDO_MS : TOAST_MS,
+		)
 	}
 
 	// The library's own reader links open here; other web links, their card. Going to another
@@ -1671,6 +1717,7 @@ export default function Reader() {
 					note={{
 						value: note,
 						status: noteStatus,
+						waiting: noteWaiting,
 						onChange: (text) => {
 							setNote(text)
 							noteSave.current?.change(text)

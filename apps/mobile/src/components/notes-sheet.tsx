@@ -53,6 +53,8 @@ export function NotesSheet({
 	note: {
 		value: string
 		status: NoteSaveStatus
+		/** Saved on this phone, not yet on the server. */
+		waiting?: boolean
 		onChange: (text: string) => void
 		onFlush: () => void
 	}
@@ -129,7 +131,12 @@ export function NotesSheet({
 							{t("reader.notes.yourNote")}
 							<Text style={styles.onlyYou}>{t("reader.notes.onlyYou")}</Text>
 						</Text>
-						<NoteStatus status={note.status} onRetry={note.onFlush} colors={colors} />
+						<NoteStatus
+							status={note.status}
+							waiting={note.waiting ?? false}
+							onRetry={note.onFlush}
+							colors={colors}
+						/>
 					</View>
 					{/* Written straight on the paper: the editor is the note. The sheet's whole width: a
 					phone is narrow enough, and a note grows here as it is written or dictated. */}
@@ -266,10 +273,12 @@ export function NotesSheet({
 
 function NoteStatus({
 	status,
+	waiting,
 	onRetry,
 	colors,
 }: {
 	status: NoteSaveStatus
+	waiting: boolean
 	onRetry: () => void
 	colors: Colors
 }) {
@@ -277,13 +286,18 @@ function NoteStatus({
 		return (
 			<Text style={[styles.status, { color: colors.mutedFg }]}>{t("reader.notes.saving")}</Text>
 		)
-	if (status === "saved")
-		return <Text style={[styles.status, { color: colors.mutedFg }]}>{t("reader.notes.saved")}</Text>
 	if (status === "error")
 		return (
 			<Pressable accessibilityRole="button" onPress={onRetry} hitSlop={8}>
 				<Text style={[styles.status, { color: colors.danger }]}>{t("reader.notes.failed")}</Text>
 			</Pressable>
+		)
+	// A note still waiting to be sent says so, also after the app was closed and opened again.
+	if (status === "saved" || waiting)
+		return (
+			<Text style={[styles.status, { color: colors.mutedFg }]}>
+				{waiting ? t("reader.offline.waiting") : t("reader.notes.saved")}
+			</Text>
 		)
 	return null
 }
