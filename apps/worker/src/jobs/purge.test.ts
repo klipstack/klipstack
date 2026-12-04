@@ -1,7 +1,17 @@
 import { randomUUID } from "node:crypto"
-import { db, eq, inArray, pool, session, user, verification } from "@klipstack/db"
+import {
+	apiIdempotency,
+	db,
+	eq,
+	IDEMPOTENCY_DAYS,
+	inArray,
+	pool,
+	session,
+	user,
+	verification,
+} from "@klipstack/db"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { purgeExpiredSignIns } from "./purge"
+import { purgeExpiredSignIns, purgeIdempotencyKeys } from "./purge"
 
 const owner = `purge-signins-${randomUUID()}`
 const marker = `purge-signins-${randomUUID()}`
@@ -55,4 +65,32 @@ describe("purgeExpiredSignIns", () => {
 				.where(eq(verification.identifier, marker))
 			expect(tokens.map((v) => v.id)).toEqual([pending])
 		}))
+})
+
+describe("purgeIdempotencyKeys", () => {
+	it("forgets the answers kept longer than their days, and keeps the recent ones", async () => {
+		const DAY = 24 * 60 * MINUTE
+		await db.insert(apiIdempotency).values([
+			{
+				userId: owner,
+				key: "old",
+				requestHash: "h",
+				status: 201,
+				createdAt: at(-(IDEMPOTENCY_DAYS + 1) * DAY),
+			},
+			{
+				userId: owner,
+				key: "recent",
+				requestHash: "h",
+				status: 201,
+				createdAt: at(-(IDEMPOTENCY_DAYS - 1) * DAY),
+			},
+		])
+		expect(await purgeIdempotencyKeys([owner])).toBe(1)
+		const left = await db
+			.select({ key: apiIdempotency.key })
+			.from(apiIdempotency)
+			.where(eq(apiIdempotency.userId, owner))
+		expect(left.map((row) => row.key)).toEqual(["recent"])
+	})
 })

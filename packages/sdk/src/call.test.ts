@@ -216,6 +216,18 @@ describe("requests", () => {
 })
 
 describe("responses", () => {
+	it("sends a write's Idempotency-Key, the same on the retry after a 401", async () => {
+		const { call, calls } = client((c) =>
+			c.headers.get("authorization") === "Bearer fresh"
+				? ok({ id: "t1" }, 201)
+				: error(401, "unauthorized"),
+		)
+		await call("things.create", { body: { name: "pen" }, idempotencyKey: "op-1" })
+		expect(calls.map((c) => c.headers.get("idempotency-key"))).toEqual(["op-1", "op-1"])
+		await call("things.create", { body: { name: "pen" } })
+		expect(calls[2]?.headers.has("idempotency-key")).toBe(false)
+	})
+
 	it("refreshes the token once after a 401 and retries", async () => {
 		const { call, calls, tokens } = client((c) =>
 			c.headers.get("authorization") === "Bearer fresh"

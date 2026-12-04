@@ -1354,6 +1354,53 @@ describe("writes", () => {
 		})
 	})
 
+	it("changes a phone sends again after a lost answer are made once", async () => {
+		const { id: owner, token, client } = await users.create("API Offline")
+		// Its text is the title.
+		const id = await insertArticle(
+			owner,
+			"Read on a plane with one bar",
+			"<p>Read on a plane with one bar</p>",
+		)
+		const highlightId = newId()
+		// Made offline: its id is the phone's, and the outbox sends it under a key of its own.
+		const send = (key: string) =>
+			client.call("highlights.create", {
+				params: { id },
+				body: { id: highlightId, quote: "on a plane" },
+				idempotencyKey: key,
+			})
+		const first = await send("op-create")
+		expect(first.highlight.id).toBe(highlightId)
+		expect(await send("op-create")).toEqual(first)
+		// A new key with the same id (the outbox lost its record): still one highlight.
+		expect((await send("op-create-again")).highlight.id).toBe(highlightId)
+		expect((await client.articles.get(id)).highlights).toHaveLength(1)
+
+		// A delete whose answer was lost: sent again, it answers as the first did, not not_found.
+		const remove = () =>
+			request(`/api/v1/highlights/${highlightId}`, {
+				method: "DELETE",
+				token,
+				headers: { "idempotency-key": "op-delete" },
+			})
+		expect((await remove()).status).toBe(204)
+		const again = await remove()
+		expect(again.status).toBe(204)
+		expect(again.headers.get("idempotent-replayed")).toBe("true")
+		expect((await client.articles.get(id)).highlights).toEqual([])
+
+		// The key names its request: another one under it is refused, and nothing changes.
+		const reused = await request(`/api/v1/articles/${id}/highlights`, {
+			method: "POST",
+			token,
+			headers: { "content-type": "application/json", "idempotency-key": "op-delete" },
+			body: JSON.stringify({ quote: "one bar" }),
+		})
+		expect(reused.status).toBe(400)
+		expect((await client.articles.get(id)).highlights).toEqual([])
+	})
+
 	it("opening an article and saving where the reader is", async () => {
 		const { id: owner, token, client } = await users.create("API Reading")
 		const id = await insertArticle(owner, "Long read", "<p>Words.</p>")

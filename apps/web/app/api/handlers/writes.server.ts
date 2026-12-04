@@ -207,6 +207,7 @@ const colorIndex = (color: (typeof HIGHLIGHT_COLORS)[number] | undefined) =>
 
 export const addHighlight: Handler<typeof createHighlight> = async ({ userId, params, body }) => {
 	const highlight = await createHighlightCommand(userId, params.id, {
+		id: body.id,
 		exact: body.quote,
 		start: body.start,
 		end: body.end,

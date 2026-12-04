@@ -48,6 +48,11 @@ export type CallInput<E> = (E extends { params: z.ZodType }
 		: { query?: never }) & {
 		/** Cancels this request (with the client's own signal, whichever aborts first). */
 		signal?: AbortSignal
+		/**
+		 * Sent as `Idempotency-Key`: the server runs a write once per key, and answers a send
+		 * again with the first answer. For changes a phone sends again after a lost answer.
+		 */
+		idempotencyKey?: string
 	}
 
 export type Caller<T extends Record<string, Endpoint>> = <K extends keyof T & string>(
@@ -62,6 +67,7 @@ interface UntypedInput {
 	query?: Record<string, unknown>
 	body?: unknown
 	signal?: AbortSignal
+	idempotencyKey?: string
 }
 
 const API_PREFIX = "/api/v1"
@@ -123,6 +129,7 @@ export function createCaller<T extends Record<string, Endpoint>>(
 			headers.set("accept", accept)
 			if (endpoint.scope !== "none") headers.set("authorization", `Bearer ${current}`)
 			if (userAgent) headers.set("user-agent", userAgent)
+			if (input.idempotencyKey) headers.set("idempotency-key", input.idempotencyKey)
 			return headers
 		}
 		const send = () => {

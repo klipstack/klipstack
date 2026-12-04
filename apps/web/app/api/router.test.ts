@@ -1,11 +1,12 @@
 import { defineEndpoint, empty, json, text } from "@klipstack/api-contract"
 import { describe, expect, it, vi } from "vitest"
 import { z } from "zod"
+import type { Claim, IdempotencyStore } from "~/services/idempotency.server"
 import type { ApiPrincipal } from "./auth.server"
 import { checkClientVersion } from "./client-version.server"
 import { ApiError } from "./errors.server"
 import { reply } from "./handler.server"
-import { apiPath, createApiRouter, LARGE_BODY, readJsonBody } from "./router.server"
+import { apiPath, createApiRouter, LARGE_BODY, readJsonBody, requestHash } from "./router.server"
 
 const endpoints = {
 	"things.list": defineEndpoint({
@@ -50,6 +51,7 @@ const endpoints = {
 		path: "/things/:id",
 		scope: "write",
 		params: z.object({ id: z.uuid() }),
+		query: z.object({ force: z.stringbool().default(false) }),
 		response: empty(),
 		errors: [],
 	}),
@@ -93,12 +95,17 @@ function router({
 	createLimited = false,
 	checkResponses = true,
 	gate,
+	idempotency,
+	created = [],
 }: {
 	principal?: ApiPrincipal | null
 	limited?: boolean
 	createLimited?: boolean
 	checkResponses?: boolean
 	gate?: Promise<void>
+	idempotency?: IdempotencyStore
+	/** Each name `things.create` ran with. */
+	created?: string[]
 } = {}) {
 	const logged: string[] = []
 	const r = createApiRouter({
@@ -110,8 +117,13 @@ function router({
 				return `# thing ${params.id}`
 			},
 			"things.special": async () => ({ special: true }),
-			"things.create": async ({ body }) =>
-				body.name === "again" ? reply(200, { name: body.name }) : reply(201, { name: body.name }),
+			"things.create": async ({ body }) => {
+				if (body.name === "refused") throw ApiError.of("not_found", "Refused.")
+				created.push(body.name)
+				return body.name === "again"
+					? reply(200, { name: body.name })
+					: reply(201, { name: body.name })
+			},
 			"things.delete": async () => undefined,
 			"things.upload": async () => {
 				await gate
@@ -133,6 +145,7 @@ function router({
 		},
 		largeBodies: { perOwner: 2, total: 3 },
 		checkResponses,
+		idempotency,
 		log: (message) => {
 			logged.push(message)
 		},
@@ -600,5 +613,120 @@ describe("logging", () => {
 		spy.mockRestore()
 		expect(logged).toContain("[api] GET /api/v1/broken")
 		expect(logged).not.toContain("secret")
+	})
+})
+
+/** The store's rules, in memory: the database's own are tested in idempotency.server.test.ts. */
+function memoryStore(): IdempotencyStore & {
+	rows: Map<string, { hash: string; status?: number; body?: string | null }>
+} {
+	const rows = new Map<string, { hash: string; status?: number; body?: string | null }>()
+	return {
+		rows,
+		async claim(userId, key, hash): Promise<Claim> {
+			const row = rows.get(`${userId}:${key}`)
+			if (!row) {
+				rows.set(`${userId}:${key}`, { hash })
+				return { kind: "fresh" }
+			}
+			if (row.hash !== hash) return { kind: "mismatch" }
+			if (row.status === undefined) return { kind: "busy" }
+			return { kind: "replay", status: row.status, body: row.body ?? null }
+		},
+		async finish(userId, key, status, body) {
+			const row = rows.get(`${userId}:${key}`)
+			if (row) Object.assign(row, { status, body })
+		},
+		async release(userId, key) {
+			const row = rows.get(`${userId}:${key}`)
+			if (row && row.status === undefined) rows.delete(`${userId}:${key}`)
+		},
+	}
+}
+
+describe("Idempotency-Key", () => {
+	const KEY = { "idempotency-key": "0190a1b2-c3d4-7e5f-8a9b-000000000001" }
+
+	it("runs a write once and answers a second send with the first answer", async () => {
+		const created: string[] = []
+		const { handle } = router({ idempotency: memoryStore(), created })
+		const first = await handle(post("/things", { name: "pen" }, KEY))
+		const second = await handle(post("/things", { name: "pen" }, KEY))
+		expect(created).toEqual(["pen"])
+		expect(second.status).toBe(first.status)
+		expect(second.status).toBe(201)
+		expect(await second.json()).toEqual({ name: "pen" })
+		expect(second.headers.get("idempotent-replayed")).toBe("true")
+		// No key: every send runs.
+		await handle(post("/things", { name: "pen" }))
+		expect(created).toEqual(["pen", "pen"])
+	})
+
+	it("replays an empty answer as 204", async () => {
+		const { handle } = router({ idempotency: memoryStore() })
+		const del = () => handle(req("DELETE", `/things/${ID}`, { headers: KEY }))
+		expect((await del()).status).toBe(204)
+		const again = await del()
+		expect(again.status).toBe(204)
+		expect(again.headers.get("idempotent-replayed")).toBe("true")
+	})
+
+	it("refuses the key with another request, and lets a refused one run again", async () => {
+		const created: string[] = []
+		const store = memoryStore()
+		const { handle } = router({ idempotency: store, created })
+		const refused = await handle(post("/things", { name: "refused" }, KEY))
+		expect(refused.status).toBe(404)
+		// The refusal changed nothing: not kept, so the key is free again.
+		expect(store.rows.size).toBe(0)
+		await handle(post("/things", { name: "pen" }, KEY))
+		const other = await handle(post("/things", { name: "ink" }, KEY))
+		expect(other.status).toBe(400)
+		expect((await other.json()).error.code).toBe("invalid_request")
+		expect(created).toEqual(["pen"])
+	})
+
+	it("tells a request with another query string apart", async () => {
+		const { handle } = router({ idempotency: memoryStore() })
+		expect((await handle(req("DELETE", `/things/${ID}`, { headers: KEY }))).status).toBe(204)
+		const forced = await handle(req("DELETE", `/things/${ID}?force=true`, { headers: KEY }))
+		expect(forced.status).toBe(400)
+	})
+
+	it("still answers a change that was made when its answer could not be kept", async () => {
+		const created: string[] = []
+		const store = memoryStore()
+		store.finish = async () => {
+			throw new Error("connection lost")
+		}
+		const { handle, logged } = router({ idempotency: store, created })
+		const response = await handle(post("/things", { name: "pen" }, KEY))
+		expect(response.status).toBe(201)
+		expect(await response.json()).toEqual({ name: "pen" })
+		expect(created).toEqual(["pen"])
+		expect(logged).toEqual(["[api] idempotency: answer not kept"])
+	})
+
+	it("asks to wait while the same request is still running", async () => {
+		const store = memoryStore()
+		await store.claim(
+			"u1",
+			KEY["idempotency-key"],
+			requestHash("things.create", {}, {}, { name: "pen" }),
+		)
+		const { handle } = router({ idempotency: store })
+		const busy = await handle(post("/things", { name: "pen" }, KEY))
+		expect(busy.status).toBe(429)
+		expect(busy.headers.get("retry-after")).toBe("1")
+	})
+
+	it("refuses a key that is empty or too long, and ignores it on reads", async () => {
+		const { handle } = router({ idempotency: memoryStore() })
+		const long = await handle(
+			post("/things", { name: "pen" }, { "idempotency-key": "x".repeat(256) }),
+		)
+		expect(long.status).toBe(400)
+		const read = await handle(req("GET", "/things", { headers: KEY }))
+		expect(read.status).toBe(200)
 	})
 })

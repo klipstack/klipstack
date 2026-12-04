@@ -5,8 +5,10 @@ import {
 	assets,
 	type Db,
 	db,
+	apiIdempotency,
 	documents,
 	eq,
+	IDEMPOTENCY_DAYS,
 	highlights,
 	INITIAL_ITEMS,
 	inArray,
@@ -35,7 +37,15 @@ export async function handlePurge() {
 	const feedStats = await purgeFeeds()
 	const adminStats = await purgeAdminRecords()
 	const signIns = await purgeExpiredSignIns()
-	log.info("purge: done", { ...trash, assets: orphans, ...feedStats, ...adminStats, ...signIns })
+	const idempotencyKeys = await purgeIdempotencyKeys()
+	log.info("purge: done", {
+		...trash,
+		assets: orphans,
+		...feedStats,
+		...adminStats,
+		...signIns,
+		idempotencyKeys,
+	})
 }
 
 /**
@@ -110,6 +120,21 @@ export async function purgeExpiredSignIns(
 	const sessions = await tx.execute(sql`delete from session where expires_at < now()`)
 	const verifications = await tx.execute(sql`delete from verification where expires_at < now()`)
 	return { sessions: sessions.rowCount ?? 0, verifications: verifications.rowCount ?? 0 }
+}
+
+/** API answers kept for an `Idempotency-Key` past their time (`IDEMPOTENCY_DAYS`). */
+export async function purgeIdempotencyKeys(owners?: Owners): Promise<number> {
+	const cutoff = new Date(Date.now() - IDEMPOTENCY_DAYS * 86_400_000)
+	const removed = await db
+		.delete(apiIdempotency)
+		.where(
+			and(
+				lt(apiIdempotency.createdAt, cutoff),
+				owners ? inArray(apiIdempotency.userId, owners) : undefined,
+			),
+		)
+		.returning({ key: apiIdempotency.key })
+	return removed.length
 }
 
 /**

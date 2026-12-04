@@ -5,6 +5,7 @@ import { handlers } from "~/api/handlers/index.server"
 import { createApiRouter } from "~/api/router.server"
 import { env } from "~/lib/env.server"
 import { API_LIMIT, peekRateLimit, rateLimit, SAVE_LIMIT } from "~/lib/rate-limit.server"
+import { idempotencyStore } from "~/services/idempotency.server"
 import type { Route } from "./+types/api.v1"
 
 /**
@@ -28,6 +29,8 @@ const router = createApiRouter({
 		"feeds.follow": (userId) =>
 			peekRateLimit(`subscribe:${userId}`, SAVE_LIMIT.limit, SAVE_LIMIT.windowMs),
 	},
+	// Writes sent again with the same Idempotency-Key (the iPhone app's changes made offline).
+	idempotency: idempotencyStore,
 	checkResponses: env.NODE_ENV !== "production" || env.API_CHECK_RESPONSES === "1",
 })
 

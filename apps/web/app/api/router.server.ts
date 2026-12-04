@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import {
 	bodyLimitOf,
 	type Endpoint,
@@ -11,6 +12,7 @@ import { eventStream } from "~/lib/ai-events.server"
 import { AppError } from "~/lib/app-error"
 import { type BodyTimeouts, BodyRefusal, discardBody, readBody } from "~/lib/body-reader.server"
 import { LARGE_UPLOADS, takeUploadSlot } from "~/lib/upload-slots.server"
+import type { IdempotencyStore } from "~/services/idempotency.server"
 import type { ApiPrincipal } from "./auth.server"
 import { ApiError, errorResponse, insufficientScope, notFound, rateLimited } from "./errors.server"
 import { type HandlerTable, Reply } from "./handler.server"
@@ -51,6 +53,11 @@ export interface RouterOptions<T extends Record<string, Endpoint>> {
 	 */
 	largeBodies?: { perOwner: number; total: number }
 	bodyTimeouts?: BodyTimeouts
+	/**
+	 * Writes sent with an `Idempotency-Key` header run once per user and key: a second send gets
+	 * the first success again (`Idempotent-Replayed: true`). Off without a store.
+	 */
+	idempotency?: IdempotencyStore
 	/** Check JSON responses against the contract: on in development and tests. */
 	checkResponses?: boolean
 	/** Unexpected errors go here; the default logs `describeError`, never the error's message. */
@@ -105,6 +112,7 @@ export function createApiRouter<T extends Record<string, Endpoint>>({
 	largeBodies = LARGE_UPLOADS,
 	bodyTimeouts = { idleMs: 30_000, totalMs: 120_000 },
 	checkResponses = false,
+	idempotency,
 	log = logError,
 }: RouterOptions<T>) {
 	const routes = compile(endpoints)
@@ -224,8 +232,44 @@ export function createApiRouter<T extends Record<string, Endpoint>>({
 				throw error
 			}
 			const handler = handlers[id] as (ctx: unknown) => Promise<unknown>
-			const result = await handler({ request, params, query, body, ...auth })
-			return respond(id, endpoint.response, result)
+			const run = async () =>
+				respond(id, endpoint.response, await handler({ request, params, query, body, ...auth }))
+			const key = idempotency && auth.principal ? idempotencyKey(request, endpoint) : null
+			// Awaited: the finally below gives the upload slot back only once the handler is done.
+			if (!key || !idempotency || !auth.principal) return await run()
+			const { userId } = auth.principal
+			const claim = await idempotency.claim(userId, key, requestHash(id, params, query, body))
+			switch (claim.kind) {
+				case "replay":
+					return replayed(claim.status, claim.body)
+				case "mismatch":
+					throw ApiError.of(
+						"invalid_request",
+						"This Idempotency-Key was sent with another request. Use a new key.",
+					)
+				case "busy":
+					throw rateLimited(1)
+			}
+			let response: Response
+			try {
+				response = await run()
+			} catch (error) {
+				// A refusal changed nothing: the next send with this key runs again.
+				await idempotency.release(userId, key)
+				throw error
+			}
+			try {
+				await idempotency.finish(
+					userId,
+					key,
+					response.status,
+					response.status === 204 ? null : await response.clone().text(),
+				)
+			} catch (error) {
+				// The change was made: answer it. Its key stays claimed, so a send again waits.
+				log("[api] idempotency: answer not kept", error)
+			}
+			return response
 		} finally {
 			slot.release()
 		}
@@ -291,6 +335,48 @@ export function createApiRouter<T extends Record<string, Endpoint>>({
 	}
 
 	return { handle, match }
+}
+
+/** The endpoint, its path's values, its query and its body: what an `Idempotency-Key` stands for. */
+export function requestHash(
+	endpointId: string,
+	params: unknown,
+	query: unknown,
+	body: unknown,
+): string {
+	return createHash("sha256")
+		.update(JSON.stringify([endpointId, params, query, body ?? null]))
+		.digest("hex")
+}
+
+/** The longest `Idempotency-Key` taken: a UUID fits many times over. */
+export const IDEMPOTENCY_KEY_MAX = 255
+
+/**
+ * The `Idempotency-Key` of a write whose answer can be kept (JSON or empty); null otherwise. Reads
+ * are safe to repeat already, and streams and files are not kept.
+ */
+function idempotencyKey(request: Request, endpoint: Endpoint): string | null {
+	if (endpoint.method === "GET" || endpoint.scope !== "write") return null
+	if (endpoint.response.kind !== "json" && endpoint.response.kind !== "empty") return null
+	const key = request.headers.get("idempotency-key")
+	if (key === null) return null
+	if (key.length === 0 || key.length > IDEMPOTENCY_KEY_MAX)
+		throw ApiError.of(
+			"invalid_request",
+			`An Idempotency-Key has 1 to ${IDEMPOTENCY_KEY_MAX} characters.`,
+		)
+	return key
+}
+
+/** The answer kept for a key, sent again. */
+function replayed(status: number, body: string | null): Response {
+	const headers: Record<string, string> = {
+		"cache-control": "no-store",
+		"idempotent-replayed": "true",
+	}
+	if (body !== null) headers["content-type"] = "application/json; charset=utf-8"
+	return new Response(status === 204 ? null : body, { status, headers })
 }
 
 function validate(where: "params" | "query" | "body", schema: z.ZodType, value: unknown): unknown {
