@@ -1,6 +1,11 @@
 import Foundation
 
-// From apps/mobile: swiftc targets/share/SavedArticle.swift test/share-save.swift -o /tmp/test-share && /tmp/test-share
+// Run with pnpm test:share. Also check the system share sheet on iOS:
+// 1. Share a new URL from Safari. After two seconds, Saved to Klipstack must still be visible.
+// 2. Tap the background. Safari must be in front with the share sheet closed.
+// 3. Share the same URL again. Check Already in Klipstack and swipe down to dismiss.
+// 4. Share again and tap Read Now. Check that the reader opens the same article.
+//    Repeat with Klipstack closed and with another article already open.
 @main
 struct ShareSaveTest {
   static func main() {
