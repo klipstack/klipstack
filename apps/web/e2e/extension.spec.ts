@@ -132,7 +132,10 @@ test("extension shows progress immediately and captures text that finishes loadi
 		})
 		await article.route("https://fixture.test/slow.js", async (route) => {
 			await blocked
-			await route.fulfill({ contentType: "text/javascript", body: "" })
+			await route.fulfill({
+				contentType: "text/javascript",
+				body: `window.addEventListener("load", () => document.querySelector("article").append("Rendered"))`,
+			})
 		})
 		await article.goto(PAGE_URL, { waitUntil: "commit" })
 		await expect(article.getByText("Start")).toBeVisible()
@@ -143,7 +146,7 @@ test("extension shows progress immediately and captures text that finishes loadi
 		await clickButton(context, extensionId, article)
 		await expect(article.getByText("Saving to Klipstack…")).toBeVisible()
 		releaseScript()
-		expect((await sent).postDataJSON().html).toContain("End of article")
+		expect((await sent).postDataJSON().html).toContain("End of articleRendered")
 		await expect(article.getByText("Saved to Klipstack")).toBeVisible()
 	} finally {
 		await context.close()

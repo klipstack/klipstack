@@ -13,18 +13,6 @@ export async function capturePage(): Promise<{
 	html: string
 	servedHtml: string | null
 }> {
-	// Give late scripts a chance to render the article, even if another resource never loads.
-	if (document.readyState !== "complete") {
-		await new Promise<void>((resolve) => {
-			function finish() {
-				window.clearTimeout(timer)
-				window.removeEventListener("load", finish)
-				resolve()
-			}
-			const timer = window.setTimeout(finish, 2000)
-			window.addEventListener("load", finish)
-		})
-	}
 	const doctype = document.doctype ? `<!DOCTYPE ${document.doctype.name}>` : "<!DOCTYPE html>"
 	// Scripts and hidden form fields can hold the reader's session, email or tokens, and extraction
 	// reads none of them: they stay behind. The article's JSON-LD (author, dates) goes along.

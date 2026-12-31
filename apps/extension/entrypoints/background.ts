@@ -20,6 +20,7 @@ import {
 } from "../lib/connect"
 import { canStart, IDLE, type TabEvent, type TabStatus, transition } from "../lib/save-flow"
 import { showToast, type ToastOptions } from "../lib/toast"
+import { waitForPage } from "../lib/wait-for-page"
 
 const BADGE_RESET_MS = 2500
 
@@ -129,6 +130,7 @@ type Capture = Awaited<ReturnType<typeof capturePage>>
 
 async function captureTab(tabId: number): Promise<Capture | null> {
 	try {
+		await waitForPage(browser.tabs, tabId)
 		const [result] = await browser.scripting.executeScript({
 			target: { tabId },
 			// A stalled script can keep a readable page from reaching document_idle forever.
