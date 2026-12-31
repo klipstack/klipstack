@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Native tests run separately from Vitest because they need Xcode.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+swiftc targets/share/SavedArticle.swift test/share-save.swift -o "$out/share-save"
+"$out/share-save"
+xcrun swiftc -typecheck -application-extension -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+  -target "$(uname -m)-apple-ios17.4-simulator" targets/share/*.swift

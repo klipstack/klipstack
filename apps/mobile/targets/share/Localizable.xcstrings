@@ -11,6 +11,16 @@
         }
       }
     },
+    "Couldn’t open the article. You can find it in Klipstack.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo abrir el artículo. Puedes encontrarlo en Klipstack."
+          }
+        }
+      }
+    },
     "Done": {
       "localizations": {
         "es": {
@@ -91,6 +101,16 @@
         }
       }
     },
+    "Read Now": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leer ahora"
+          }
+        }
+      }
+    },
     "Saved to Klipstack": {
       "localizations": {
         "es": {
@@ -117,6 +137,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Inicia sesión en Klipstack"
+          }
+        }
+      }
+    },
+    "Tap anywhere to dismiss": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca en cualquier lugar para cerrar"
           }
         }
       }

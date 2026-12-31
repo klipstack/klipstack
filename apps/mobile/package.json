@@ -13,6 +13,7 @@
 		"android": "expo run:android --port 8082",
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
+		"test:share": "scripts/test-share",
 		"build:page": "node scripts/build-page.mjs"
 	},
 	"dependencies": {

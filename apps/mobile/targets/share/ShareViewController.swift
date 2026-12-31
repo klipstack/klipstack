@@ -3,7 +3,7 @@ import UIKit
 import UniformTypeIdentifiers
 import WidgetKit
 
-/// The share sheet's "Klipstack" entry: saves the shared link to the signed-in account, then closes.
+/// The share sheet's "Klipstack" entry: saves the shared link to the signed-in account, then offers to read it.
 /// It uses the session the app keeps in the keychain (src/lib/session-store.ts), and refreshes it.
 final class ShareViewController: UIViewController {
   private let model = SaveModel()
@@ -11,7 +11,11 @@ final class ShareViewController: UIViewController {
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = .clear
-    let host = UIHostingController(rootView: SaveView(model: model) { [weak self] in self?.close() })
+    let host = UIHostingController(rootView: SaveView(
+      model: model,
+      close: { [weak self] in self?.close() },
+      read: { [weak self] url in self?.read(url) }
+    ))
     host.view.backgroundColor = .clear
     host.view.translatesAutoresizingMaskIntoConstraints = false
     addChild(host)
@@ -33,11 +37,8 @@ final class ShareViewController: UIViewController {
     }
     do {
       let saved = try await Klipstack.save(url)
-      model.state = saved ? .saved : .alreadySaved
-      // With nothing in progress, the new save is next up once ready (targets/widget/).
-      if saved { WidgetCenter.shared.reloadTimelines(ofKind: "NextUp") }
-      try? await Task.sleep(nanoseconds: 900_000_000)
-      close()
+      model.state = .saved(saved)
+      if saved.created { WidgetCenter.shared.reloadTimelines(ofKind: "NextUp") }
     } catch let error as SaveError {
       model.state = error.state
     } catch {
@@ -67,6 +68,23 @@ final class ShareViewController: UIViewController {
     return nil
   }
 
+  // Share extensions don't support extensionContext.open. Like Firefox and Brave,
+  // try the responder chain only on an explicit tap. iOS may refuse this handoff.
+  private func read(_ url: URL) {
+    var responder: UIResponder? = self
+    while let current = responder {
+      if let app = current as? UIApplication {
+        app.open(url, options: [:]) { [weak self] opened in
+          if opened { self?.close() }
+          else { self?.model.openFailed = true }
+        }
+        return
+      }
+      responder = current.next
+    }
+    model.openFailed = true
+  }
+
   private func close() {
     extensionContext?.completeRequest(returningItems: nil)
   }
@@ -86,9 +104,7 @@ private func firstWebLink(in text: String) -> URL? {
 
 enum SaveState: Equatable {
   case saving
-  case saved
-  /// The link was in the library already (the API answers 200 instead of 202).
-  case alreadySaved
+  case saved(SavedArticle)
   case signedOut
   case outdated
   case failed(String)
@@ -135,8 +151,7 @@ enum Klipstack {
     return URLSession(configuration: config)
   }()
 
-  /// True when the link is new to the library.
-  static func save(_ link: URL) async throws -> Bool {
+  static func save(_ link: URL) async throws -> SavedArticle {
     guard var session = Keychain.read() else { throw SaveError.signedOut }
     if session.expiresAt - 60 <= Date().timeIntervalSince1970 {
       session = try await refresh(session)
@@ -147,8 +162,7 @@ enum Klipstack {
       (status, body) = try await post(link, session)
     }
     switch status {
-    case 202: return true
-    case 200: return false
+    case 200, 202: return SavedArticle(status: status, body: body)
     case 401: throw SaveError.signedOut
     case 426: throw SaveError.outdated
     case 429:
@@ -279,37 +293,86 @@ enum Keychain {
 @MainActor
 final class SaveModel: ObservableObject {
   @Published var state: SaveState = .saving
+  @Published var openFailed = false
 }
 
 struct SaveView: View {
   @ObservedObject var model: SaveModel
+  @State private var showingConfirmation = false
   let close: () -> Void
+  let read: (URL) -> Void
 
   var body: some View {
     ZStack {
       Color.black.opacity(0.25).ignoresSafeArea()
-      VStack(spacing: 14) {
-        icon.font(.system(size: 40))
-        Text(title).font(.headline).multilineTextAlignment(.center)
-        if let detail {
-          Text(detail).font(.subheadline).foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-        }
-        if ![.saving, .saved, .alreadySaved].contains(model.state) {
-          Button("Done", action: close).buttonStyle(.borderedProminent).padding(.top, 4)
-        }
+      if case .saved(let article) = model.state {
+        Color.clear
+          .onAppear { showingConfirmation = true }
+          .sheet(isPresented: $showingConfirmation, onDismiss: close) {
+            confirmation(article)
+              .presentationDragIndicator(.visible)
+          }
+      } else {
+        statusCard
       }
-      .padding(28)
-      .frame(maxWidth: 320)
-      .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
-      .animation(.default, value: model.state)
     }
+  }
+
+  private func confirmation(_ article: SavedArticle) -> some View {
+    VStack(spacing: 16) {
+      HStack {
+        Spacer()
+        Button(action: close) {
+          Image(systemName: "xmark.circle.fill").font(.title).foregroundStyle(.secondary)
+            .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel(Text("Done"))
+      }
+      Spacer(minLength: 0)
+      Image("KlipstackIcon").resizable().frame(width: 80, height: 80)
+        .clipShape(RoundedRectangle(cornerRadius: 18)).accessibilityHidden(true).allowsHitTesting(false)
+      Text(title).font(.title2.bold()).allowsHitTesting(false)
+      Spacer(minLength: 0)
+      if model.openFailed {
+        Text("Couldn’t open the article. You can find it in Klipstack.")
+      } else if let url = article.readerURL {
+        Button { read(url) } label: {
+          Text("Read Now").font(.headline).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule)
+      }
+      Text("Tap anywhere to dismiss").font(.subheadline).foregroundStyle(.secondary)
+        .allowsHitTesting(false)
+    }
+    .padding(24)
+    .multilineTextAlignment(.center)
+    .background {
+      Color.clear.contentShape(Rectangle()).onTapGesture(perform: close)
+    }
+  }
+
+  private var statusCard: some View {
+    VStack(spacing: 14) {
+      icon.font(.system(size: 40))
+      Text(title).font(.headline).multilineTextAlignment(.center)
+      if let detail {
+        Text(detail).font(.subheadline).foregroundStyle(.secondary)
+          .multilineTextAlignment(.center)
+      }
+      if model.state != .saving {
+        Button("Done", action: close).buttonStyle(.borderedProminent).padding(.top, 4)
+      }
+    }
+    .padding(28)
+    .frame(maxWidth: 320)
+    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+    .animation(.default, value: model.state)
   }
 
   @ViewBuilder private var icon: some View {
     switch model.state {
     case .saving: ProgressView().controlSize(.large)
-    case .saved, .alreadySaved: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+    case .saved: EmptyView()
     case .signedOut: Image(systemName: "person.crop.circle.badge.exclamationmark")
     case .outdated: Image(systemName: "arrow.down.app")
     case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -319,8 +382,8 @@ struct SaveView: View {
   private var title: String {
     switch model.state {
     case .saving: return String(localized: "Saving to Klipstack…")
-    case .saved: return String(localized: "Saved to Klipstack")
-    case .alreadySaved: return String(localized: "Already in Klipstack")
+    case .saved(let article):
+      return article.created ? String(localized: "Saved to Klipstack") : String(localized: "Already in Klipstack")
     case .signedOut: return String(localized: "Sign in to Klipstack")
     case .outdated: return String(localized: "Update Klipstack")
     case .failed: return String(localized: "Not saved")
