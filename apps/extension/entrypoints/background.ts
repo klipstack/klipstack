@@ -103,7 +103,7 @@ async function trySave(request: SaveRequest, url: string) {
 		return dispatch(tabId, { type: "refused", failure: { reason: "no_access" } })
 	if (TOKEN_AUTH && !(await tokenStore.get()) && (await connect(request))) return
 	// Shown before the capture, which fetches the page again: that can take a few seconds. Not
-	// awaited: a page still loading holds the toast back, and the save must not wait for it.
+	// awaited: the save must not wait for the toast.
 	void dispatch(tabId, { type: "sending" })
 	const captured = link || isServerCapturedUrl(url) ? null : await captureTab(tabId)
 	const payload = captured
@@ -131,6 +131,8 @@ async function captureTab(tabId: number): Promise<Capture | null> {
 	try {
 		const [result] = await browser.scripting.executeScript({
 			target: { tabId },
+			// A stalled script can keep a readable page from reaching document_idle forever.
+			injectImmediately: true,
 			func: capturePage,
 		})
 		return (result?.result as Capture | undefined) ?? null
@@ -414,7 +416,12 @@ function outcomeToast(result: SaveResult): ToastOptions {
 /** Show the in-page notice; pages we cannot script (browser UI, stores) just keep the badge. */
 async function toast(tabId: number, opts: ToastOptions) {
 	try {
-		await browser.scripting.executeScript({ target: { tabId }, func: showToast, args: [opts] })
+		await browser.scripting.executeScript({
+			target: { tabId },
+			injectImmediately: true,
+			func: showToast,
+			args: [opts],
+		})
 	} catch {
 		// not injectable here
 	}
