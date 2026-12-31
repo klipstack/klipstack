@@ -116,6 +116,103 @@ test("extension captures the rendered page and saves it with the browser session
 	}
 })
 
+test("extension shows progress immediately and captures text that finishes loading", async () => {
+	const { context, extensionId } = await signedInBrowser()
+	try {
+		const article = await context.newPage()
+		await article.route(PAGE_URL, (route) =>
+			route.fulfill({
+				contentType: "text/html",
+				body: '<article>Start<script src="/slow.js"></script>End of article</article>',
+			}),
+		)
+		let releaseScript!: () => void
+		const blocked = new Promise<void>((resolve) => {
+			releaseScript = resolve
+		})
+		await article.route("https://fixture.test/slow.js", async (route) => {
+			await blocked
+			await route.fulfill({
+				contentType: "text/javascript",
+				body: `window.addEventListener("load", () => document.querySelector("article").append("Rendered"))`,
+			})
+		})
+		await article.goto(PAGE_URL, { waitUntil: "commit" })
+		await expect(article.getByText("Start")).toBeVisible()
+		const sent = context.waitForEvent("request", {
+			predicate: (request) =>
+				request.url() === `${APP_URL}/api/documents` && request.method() === "POST",
+		})
+		await clickButton(context, extensionId, article)
+		await expect(article.getByText("Saving to Klipstack…")).toBeVisible()
+		releaseScript()
+		expect((await sent).postDataJSON().html).toContain("End of articleRendered")
+		await expect(article.getByText("Saved to Klipstack")).toBeVisible()
+	} finally {
+		await context.close()
+	}
+})
+
+test("extension keeps the clicked URL if the tab navigates during capture", async () => {
+	const { context, extensionId } = await signedInBrowser()
+	try {
+		const article = await context.newPage()
+		await article.route(PAGE_URL, (route) =>
+			route.fulfill({
+				contentType: "text/html",
+				body: '<article>Original</article><script src="/blocked.js"></script>',
+			}),
+		)
+		await article.route("https://fixture.test/blocked.js", () => {})
+		await article.route("https://fixture.test/next", (route) =>
+			route.fulfill({
+				contentType: "text/html",
+				body: "<article>Other page</article>",
+			}),
+		)
+		await article.goto(PAGE_URL, { waitUntil: "commit" })
+		await expect(article.getByText("Original")).toBeVisible()
+		const sent = context.waitForEvent("request", {
+			predicate: (request) =>
+				request.url() === `${APP_URL}/api/documents` && request.method() === "POST",
+		})
+		await clickButton(context, extensionId, article)
+		await expect(article.getByText("Saving to Klipstack…")).toBeVisible()
+		await article.goto("https://fixture.test/next")
+		expect((await sent).postDataJSON()).toEqual({ url: PAGE_URL, html: null, source: "extension" })
+	} finally {
+		await context.close()
+	}
+})
+
+test("extension saves visible text while a script blocks page loading", async () => {
+	const { context, extensionId } = await signedInBrowser()
+	try {
+		const article = await context.newPage()
+		await article.route(PAGE_URL, (route) =>
+			route.fulfill({
+				contentType: "text/html",
+				body: '<article>Visible article</article><script src="/stalled.js"></script>',
+			}),
+		)
+		// Keep the parser waiting until the tab closes.
+		await article.route("https://fixture.test/stalled.js", () => {})
+		await article.goto(PAGE_URL, { waitUntil: "commit" })
+		await expect(article.getByText("Visible article")).toBeVisible()
+		const sent = context.waitForEvent("request", {
+			predicate: (request) =>
+				request.url() === `${APP_URL}/api/documents` && request.method() === "POST",
+			timeout: 5000,
+		})
+		await clickButton(context, extensionId, article)
+		expect((await sent).postDataJSON().html).toContain("Visible article")
+		await expect(article.getByText("Saved to Klipstack")).toBeVisible()
+		expect(await article.evaluate(() => document.readyState)).toBe("loading")
+	} finally {
+		await context.close()
+	}
+})
+
 test("extension saves the whole article when the page's paywall cut it in the browser", async () => {
 	test.setTimeout(90_000)
 	const { context, page, extensionId } = await signedInBrowser()
