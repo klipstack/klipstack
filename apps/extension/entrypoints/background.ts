@@ -106,7 +106,7 @@ async function trySave(request: SaveRequest, url: string) {
 	// Shown before the capture, which fetches the page again: that can take a few seconds. Not
 	// awaited: the save must not wait for the toast.
 	void dispatch(tabId, { type: "sending" })
-	const captured = link || isServerCapturedUrl(url) ? null : await captureTab(tabId)
+	const captured = link || isServerCapturedUrl(url) ? null : await captureTab(tabId, url)
 	const payload = captured
 		? { url: captured.url, html: captured.html, servedHtml: captured.servedHtml }
 		: { url }
@@ -128,7 +128,7 @@ async function trySave(request: SaveRequest, url: string) {
 
 type Capture = Awaited<ReturnType<typeof capturePage>>
 
-async function captureTab(tabId: number): Promise<Capture | null> {
+async function captureTab(tabId: number, url: string): Promise<Capture | null> {
 	try {
 		await waitForPage(browser.tabs, tabId)
 		const [result] = await browser.scripting.executeScript({
@@ -136,6 +136,7 @@ async function captureTab(tabId: number): Promise<Capture | null> {
 			// A stalled script can keep a readable page from reaching document_idle forever.
 			injectImmediately: true,
 			func: capturePage,
+			args: [url],
 		})
 		return (result?.result as Capture | undefined) ?? null
 	} catch {

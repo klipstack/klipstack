@@ -7,12 +7,14 @@
  * or answer a form's result page with something else.
  * Keep this function self-contained: it is serialized into the page.
  */
-export async function capturePage(): Promise<{
+export async function capturePage(clickedUrl = location.href): Promise<{
 	url: string
 	title: string
 	html: string
 	servedHtml: string | null
 }> {
+	// A same-site navigation can keep activeTab permission. Never read the replacement page.
+	if (location.href !== clickedUrl) throw new Error("The tab navigated before capture.")
 	const doctype = document.doctype ? `<!DOCTYPE ${document.doctype.name}>` : "<!DOCTYPE html>"
 	// Scripts and hidden form fields can hold the reader's session, email or tokens, and extraction
 	// reads none of them: they stay behind. The article's JSON-LD (author, dates) goes along.
@@ -78,7 +80,7 @@ export async function capturePage(): Promise<{
 		}
 	}
 	const servedHtml = isArticle ? await fetchServed() : null
-	return { url: location.href, title: document.title, html, servedHtml }
+	return { url: clickedUrl, title: document.title, html, servedHtml }
 }
 
 export interface SaveResult {

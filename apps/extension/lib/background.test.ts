@@ -25,7 +25,14 @@ function deferred<T>() {
 function fakeBrowser() {
 	const on = () => {
 		const listeners: Listener[] = []
-		return { listeners, addListener: (fn: Listener) => void listeners.push(fn) }
+		return {
+			listeners,
+			addListener: (fn: Listener) => void listeners.push(fn),
+			removeListener: (fn: Listener) => {
+				const index = listeners.indexOf(fn)
+				if (index >= 0) listeners.splice(index, 1)
+			},
+		}
 	}
 	const state = {
 		/** The badge's text, per tab. */
@@ -87,7 +94,7 @@ function fakeBrowser() {
 			},
 			get: async (tabId: number) => {
 				if (state.closed.includes(tabId)) throw new Error(`No tab with id: ${tabId}`)
-				return { id: tabId, url: state.urls.get(tabId) ?? PAGE, windowId: 1 }
+				return { id: tabId, url: state.urls.get(tabId) ?? PAGE, status: "complete", windowId: 1 }
 			},
 		},
 		scripting: {

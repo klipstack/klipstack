@@ -153,6 +153,38 @@ test("extension shows progress immediately and captures text that finishes loadi
 	}
 })
 
+test("extension keeps the clicked URL if the tab navigates during capture", async () => {
+	const { context, extensionId } = await signedInBrowser()
+	try {
+		const article = await context.newPage()
+		await article.route(PAGE_URL, (route) =>
+			route.fulfill({
+				contentType: "text/html",
+				body: '<article>Original</article><script src="/blocked.js"></script>',
+			}),
+		)
+		await article.route("https://fixture.test/blocked.js", () => {})
+		await article.route("https://fixture.test/next", (route) =>
+			route.fulfill({
+				contentType: "text/html",
+				body: "<article>Other page</article>",
+			}),
+		)
+		await article.goto(PAGE_URL, { waitUntil: "commit" })
+		await expect(article.getByText("Original")).toBeVisible()
+		const sent = context.waitForEvent("request", {
+			predicate: (request) =>
+				request.url() === `${APP_URL}/api/documents` && request.method() === "POST",
+		})
+		await clickButton(context, extensionId, article)
+		await expect(article.getByText("Saving to Klipstack…")).toBeVisible()
+		await article.goto("https://fixture.test/next")
+		expect((await sent).postDataJSON()).toEqual({ url: PAGE_URL, html: null, source: "extension" })
+	} finally {
+		await context.close()
+	}
+})
+
 test("extension saves visible text while a script blocks page loading", async () => {
 	const { context, extensionId } = await signedInBrowser()
 	try {
