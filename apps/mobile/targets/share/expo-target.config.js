@@ -5,6 +5,7 @@ module.exports = (config) => ({
 	displayName: "Klipstack",
 	bundleIdentifier: ".share",
 	deploymentTarget: "17.4",
+	images: { KlipstackIcon: "../../assets/icon.png" },
 	frameworks: ["UIKit", "SwiftUI", "UniformTypeIdentifiers", "WidgetKit"],
 	entitlements: {
 		// The app keeps its session in a keychain item of this group (src/lib/session-store.ts).
