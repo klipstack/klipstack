@@ -18,6 +18,7 @@ final class Narrator {
     let voice: String
     let title: String
     let artist: String
+    let kokoroAudio = SentenceAudioCache()
   }
 
   enum State: String {
@@ -191,8 +192,10 @@ final class Narrator {
           }
           continue
         }
-        samples = try await engine.render(
-          script.sentences[index], language: script.language, voice: script.voice)
+        samples = try await script.kokoroAudio.audio(for: index) {
+          try await engine.render(
+            script.sentences[index], language: script.language, voice: script.voice)
+        }
         // How much faster than real time the phone renders: under 1 and reading stalls.
         let seconds = Double(samples.count) / KokoroModel.sampleRate
         let took = Date().timeIntervalSince(began)

@@ -37,9 +37,13 @@ Account → Voices can switch back to [Kokoro-82M](https://huggingface.co/hexgra
    CPU kernels, two threads, through ONNX Runtime's C++ API (`KokoroOnnx.mm`). Not Core ML: FluidAudio's Core ML Kokoro crashes inside Apple's BNNS on
    iOS 26.4 and later, iOS 27 included (FluidInference/FluidAudio#844, #889), and GPU work isn't
    allowed with the screen locked.
+   A seek or stop cancels the current ONNX run. Each piece has separate run options so
+   cancelling one cannot interrupt the next.
 3. **Playback** (`ios/Kokoro/Narrator.swift`): three sentences rendered ahead of what plays,
    AVAudioEngine with a time-pitch unit for the speed, the lock screen's Now Playing and remote
-   commands, audio interruptions and unplugged headphones.
+   commands, audio interruptions and unplugged headphones. Each script caches up to 90 seconds
+   of recently rendered Kokoro audio in memory, including upcoming sentences. A new script or
+   voice gets a fresh cache. Speed changes reuse the same audio.
 4. **Files** (`ios/Kokoro/SpeechFiles.swift`, `Downloader.swift`): the model, dictionaries and voices
    download on first use into Application Support (left out of backups), pinned to one commit of
    each repository. Only Kokoro's `vocab.json` (1 KB) comes with the app, in `ios/Resources`.
@@ -63,8 +67,9 @@ The app side: `src/lib/read-aloud.ts` (the reader's hook, which runs the phases 
 
 Changes to the FluidAudio files: `Support.swift` replaces what they used from the rest of
 FluidAudio (logger, errors, constants, number spelling; no NeMo normalizer), and
-`KokoroAneEnglishPhonemizer.swift` passes the word as written to its fallback (marked
-"Klipstack:"). Nothing else was changed.
+`KokoroAneEnglishPhonemizer.swift` passes the word as written to its fallback. It also uses
+Apple’s on-device part-of-speech tagger and a few contextual cues to distinguish the verb
+forms of “live” and “lives” from “live music” and “our lives”.
 
 ## ONNX Runtime
 
@@ -79,5 +84,5 @@ the sha256 with the new package's (`shasum -a 256` of the `.nupkg`).
 
 ## Native checks
 
-Run `scripts/test-speech` from `apps/mobile` on a Mac with Xcode. It checks pack membership,
+Run `scripts/test-speech` from `apps/mobile` on a Mac with Xcode. It checks English pronunciation, cached playback, pack membership,
 engine isolation, frame grouping, final partial buffers and cancellation after a seek.
