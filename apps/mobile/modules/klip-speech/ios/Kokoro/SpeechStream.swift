@@ -52,3 +52,9 @@ final class SentenceAudioCache {
     return samples
   }
 }
+
+extension KokoroRun {
+  func cancellable(_ render: () async throws -> [Float]) async rethrows -> [Float] {
+    try await withTaskCancellationHandler(operation: render, onCancel: { self.cancel() })
+  }
+}

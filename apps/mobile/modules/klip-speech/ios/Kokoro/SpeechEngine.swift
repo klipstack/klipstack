@@ -57,10 +57,8 @@ actor SpeechEngine {
     for piece in pieces {
       try Task.checkCancellation()
       let inference = KokoroRun()
-      samples += try await withTaskCancellationHandler {
+      samples += try await inference.cancellable {
         try await run { try model.speak(piece, voice: style, run: inference) }
-      } onCancel: {
-        inference.cancel()
       }
     }
     return samples

@@ -9,6 +9,12 @@ struct SpeechTest {
     let cases = [
       ("Decide how to live your life.", "lˈɪv"),
       ("We watched a live concert from the small town where my parents live.", "lˈIv lˈɪv"),
+      ("We are live here in London.", "lˈIv"),
+      ("Live and on demand.", "lˈIv"),
+      ("We go live tomorrow.", "lˈIv"),
+      ("Watch the game live here.", "lˈIv"),
+      ("We are broadcasting live here in London.", "lˈIv"),
+      ("We live here.", "lˈɪv"),
       ("Watch it live.", "lˈIv"),
       ("Live music makes me feel alive.", "lˈIv əlˈIv"),
       ("Live and let live.", "lˈɪv lˈɪv"),
@@ -61,6 +67,45 @@ struct SpeechTest {
     let newScript = SentenceAudioCache()
     let changed = try await newScript.audio(for: 0) { [42] }
     precondition(changed == [42])
+    for invalid: [Float] in [[], [1, 2, 3, 4, 5]] {
+      let limited = SentenceAudioCache(maxSamples: 4)
+      _ = try await limited.audio(for: 0) { invalid }
+      let replacement = try await limited.audio(for: 0) { [7] }
+      precondition(replacement == [7])
+    }
+    for before in [true, false] {
+      let cache = SentenceAudioCache()
+      let cancelled = Task { @MainActor in
+        if before { withUnsafeCurrentTask { $0?.cancel() } }
+        return try await cache.audio(for: 10) {
+          precondition(!before, "Started an obsolete render")
+          withUnsafeCurrentTask { $0?.cancel() }
+          return [10]
+        }
+      }
+      do {
+        _ = try await cancelled.value
+        preconditionFailure("Returned cancelled audio")
+      } catch is CancellationError {}
+      let retry = try await cache.audio(for: 10) { [11] }
+      precondition(retry == [11])
+    }
+
+    let inference = KokoroRun()
+    await Task {
+      await inference.cancellable {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return []
+      }
+    }.value
+    precondition(inference.cancelled, "A seek must interrupt inference")
     print("Voice packs, streaming, partial buffers and stale generations passed")
   }
+}
+
+// The portable suite has no iOS ONNX library. Observe the bridge call at that boundary.
+// The task cancels itself synchronously and the test reads only after the task ends.
+final class KokoroRun: @unchecked Sendable {
+  private(set) var cancelled = false
+  func cancel() { cancelled = true }
 }

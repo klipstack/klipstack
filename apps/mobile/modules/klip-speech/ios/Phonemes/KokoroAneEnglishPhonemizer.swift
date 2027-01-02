@@ -131,13 +131,14 @@ struct KokoroAneEnglishPhonemizer: Sendable {
         let previous = index > 0 ? words[index - 1].lowercased() : ""
         let next = index + 1 < words.count ? words[index + 1].lowercased() : ""
         if word == "live" {
+            if ["go", "goes", "going", "went", "gone"].contains(previous) { return nil }
             // The tagger can label "watch it live" as a verb and imperatives as adjectives.
             if ["it", "them", "him", "her"].contains(previous),
                index >= 2, ["watch", "watched", "see", "saw", "stream", "streamed"].contains(words[index - 2].lowercased()) {
                 return nil
             }
-            if ["well", "alone", "here", "there", "longer", "abroad"].contains(next)
-                || (index == 0 && next == "and") {
+            if ["well", "alone", "longer", "abroad"].contains(next)
+                || (index == 0 && next == "and" && words.count > 2 && words[2].lowercased() == "let") {
                 return "lˈɪv"
             }
         }
