@@ -1,5 +1,5 @@
 import type { SpeechState } from "../../modules/klip-speech"
-import { minutesLeft, progressAt, type SpeechLanguage } from "./speech"
+import { minutesLeft, progressAt, spokenSentence, type SpeechLanguage } from "./speech"
 
 /** The language and voice a reader reads in. */
 type Voice = { language: SpeechLanguage; voice: string }
@@ -158,7 +158,7 @@ export function transition(state: ReadAloud, event: ReadAloudEvent): Step {
 								type: "speak",
 								language: state.language,
 								voice: state.voice,
-								sentences: event.list.map((s) => s.text),
+								sentences: event.list.map((s) => spokenSentence(s.text, state.language)),
 								pauses: event.list.map((s) => s.pause),
 								start: event.start,
 							},
