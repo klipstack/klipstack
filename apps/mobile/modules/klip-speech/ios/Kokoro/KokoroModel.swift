@@ -15,12 +15,12 @@ final class KokoroModel {
   }
 
   /// Speech for one piece of phonemes (510 at most), at Kokoro's own speed control.
-  func speak(_ phonemes: String, voice: VoicePack, speed: Float = 1) throws -> [Float] {
+  func speak(_ phonemes: String, voice: VoicePack, run: KokoroRun, speed: Float = 1) throws -> [Float] {
     let ids = try vocab.encode(phonemes).map(Int64.init)
     let style = voice.style(forPhonemes: KokoroAneVocab.phonemeLength(phonemes))
     let waveform = try onnx.waveform(
       ids: ids.withUnsafeBytes { Data($0) }, style: style.withUnsafeBytes { Data($0) },
-      speed: speed)
+      speed: speed, run: run)
     return waveform.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
   }
 }

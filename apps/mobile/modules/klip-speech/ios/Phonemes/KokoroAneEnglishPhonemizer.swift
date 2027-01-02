@@ -2,6 +2,7 @@
 // Copyright the FluidAudio authors. Licensed under Apache-2.0: see LICENSE-FluidAudio. Changed for Klipstack where marked "Klipstack:".
 
 import Foundation
+import NaturalLanguage
 
 /// English text frontend for the KokoroAne 7-stage chain.
 ///
@@ -88,7 +89,9 @@ struct KokoroAneEnglishPhonemizer: Sendable {
 
         var parts: [String] = []
 
-        for token in Self.splitWords(prepared) {
+        // Klipstack: disambiguate each occurrence before the single-pronunciation lookup.
+        let tokens = Self.splitWords(prepared)
+        for (index, token) in tokens.enumerated() {
             if token.isEmpty { continue }
 
             // Punctuation token (single non-word char from the splitter).
@@ -105,7 +108,9 @@ struct KokoroAneEnglishPhonemizer: Sendable {
                 continue
             }
 
-            if let ipa = try await resolveWord(token, fallback: fallback) {
+            if let verb = Self.liveVerb(tokens, at: index) {
+                parts.append(verb)
+            } else if let ipa = try await resolveWord(token, fallback: fallback) {
                 parts.append(ipa)
             }
         }
@@ -116,6 +121,37 @@ struct KokoroAneEnglishPhonemizer: Sendable {
                 "produced no phonemes for input '\(trimmed)'")
         }
         return joined
+    }
+
+    // Klipstack: Misaki's verb variants were lost when the dictionary was flattened.
+    // Keep the dictionary default for broadcasts, adjectives and the plural of life.
+    private static func liveVerb(_ words: [String], at index: Int) -> String? {
+        let word = words[index].lowercased()
+        guard word == "live" || word == "lives" else { return nil }
+        let previous = index > 0 ? words[index - 1].lowercased() : ""
+        let next = index + 1 < words.count ? words[index + 1].lowercased() : ""
+        if word == "live" {
+            // The tagger can label "watch it live" as a verb and imperatives as adjectives.
+            if ["it", "them", "him", "her"].contains(previous),
+               index >= 2, ["watch", "watched", "see", "saw", "stream", "streamed"].contains(words[index - 2].lowercased()) {
+                return nil
+            }
+            if ["well", "alone", "here", "there", "longer", "abroad"].contains(next)
+                || (index == 0 && next == "and") {
+                return "lˈɪv"
+            }
+        }
+
+        // Use the same token boundaries as the lexicon even with repeated words.
+        let text = words.joined(separator: " ")
+        let offset = words.prefix(index).reduce(0) { $0 + $1.count + 1 }
+        let tagger = NLTagger(tagSchemes: [.lexicalClass])
+        tagger.string = text
+        tagger.setLanguage(.english, range: text.startIndex..<text.endIndex)
+        let position = text.index(text.startIndex, offsetBy: offset)
+        let tag = tagger.tag(at: position, unit: .word, scheme: .lexicalClass).0
+        guard tag == .verb else { return nil }
+        return word == "live" ? "lˈɪv" : "lˈɪvz"
     }
 
     // MARK: - Word resolution

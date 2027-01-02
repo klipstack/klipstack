@@ -9,6 +9,18 @@ static NSError *KokoroOnnxError(const Ort::Exception &e) {
                          userInfo:@{NSLocalizedDescriptionKey : @(e.what())}];
 }
 
+@implementation KokoroRun {
+  @public
+  Ort::RunOptions options;
+}
+
+- (void)cancel {
+  // ONNX allows termination from another thread. If it fails, Narrator still
+  // discards the result of the obsolete generation.
+  Ort::Status status(Ort::GetApi().RunOptionsSetTerminate(options));
+}
+@end
+
 @implementation KokoroOnnx {
   std::unique_ptr<Ort::Env> _env;
   std::unique_ptr<Ort::Session> _session;
@@ -34,6 +46,7 @@ static NSError *KokoroOnnxError(const Ort::Exception &e) {
 - (nullable NSData *)waveformForIds:(NSData *)ids
                               style:(NSData *)style
                               speed:(float)speed
+                                run:(KokoroRun *)run
                               error:(NSError **)error {
   try {
     auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
@@ -49,7 +62,7 @@ static NSError *KokoroOnnxError(const Ort::Exception &e) {
     };
     const char *inputNames[] = {"input_ids", "style", "speed"};
     const char *outputNames[] = {"waveform"};
-    auto outputs = _session->Run(Ort::RunOptions{nullptr}, inputNames, inputs, 3, outputNames, 1);
+    auto outputs = _session->Run(run->options, inputNames, inputs, 3, outputNames, 1);
     const Ort::Value &waveform = outputs.front();
     size_t count = waveform.GetTensorTypeAndShapeInfo().GetElementCount();
     return [NSData dataWithBytes:waveform.GetTensorData<float>() length:count * sizeof(float)];

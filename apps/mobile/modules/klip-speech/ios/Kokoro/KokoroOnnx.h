@@ -2,6 +2,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Cancellation belongs to one inference, never the shared session.
+@interface KokoroRun : NSObject
+- (void)cancel;
+@end
+
 /// One ONNX Runtime session of Kokoro on the CPU, through ONNX Runtime's C++ API, which Swift
 /// can't import. Not thread-safe.
 @interface KokoroOnnx : NSObject
@@ -15,7 +20,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSData *)waveformForIds:(NSData *)ids
                               style:(NSData *)style
                               speed:(float)speed
-                              error:(NSError **)error NS_SWIFT_NAME(waveform(ids:style:speed:));
+                                run:(KokoroRun *)run
+                              error:(NSError **)error NS_SWIFT_NAME(waveform(ids:style:speed:run:));
 
 @end
 
