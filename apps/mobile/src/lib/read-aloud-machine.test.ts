@@ -221,3 +221,38 @@ it("downloads the Pocket pack for the voice that prompted for consent", () => {
 	const result = run(OFF, { ...startNew, voice: "pt_alba" }, { type: "download" })
 	expect(result.effects.at(-1)).toEqual({ type: "download", language: "en", kokoro: false })
 })
+
+describe("spoken clock times", () => {
+	it.each(["af_heart", "pt_alba"])(
+		"spells the letters for %s without moving highlights",
+		(voice) => {
+			const texts = [
+				"Flashing a 4 a.m. watch to prove the morning grind is real.",
+				"I am up at 4AM, then back at 5:05 p.m.",
+				"From 12:30 P.M. to 1 p. m. today.",
+				"At 4 p.m., leave!",
+				"14 a.m. and 4 amps",
+			]
+			const next = run(
+				OFF,
+				{ ...startInstalled, voice },
+				{
+					type: "sentences",
+					list: texts.map((text) => ({ text, pause: 0.3 })),
+					start: 0,
+				},
+			)
+			expect(next.state).toMatchObject({ sentences: texts })
+			expect(next.effects[1]).toMatchObject({
+				type: "speak",
+				sentences: [
+					"Flashing a four A M watch to prove the morning grind is real.",
+					"I am up at four A M, then back at five oh five P M.",
+					"From twelve thirty P M to one P M today.",
+					"At four P M, leave!",
+					"14 a.m. and 4 amps",
+				],
+			})
+		},
+	)
+})

@@ -118,3 +118,37 @@ export function progressAt(sentences: ReadonlyArray<string>, index: number): num
 	const before = sentences.slice(0, Math.max(0, index)).reduce((sum, s) => sum + s.length, 0)
 	return before / total
 }
+
+const units =
+	"oh one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(
+		" ",
+	)
+const tens = ["", "", "twenty", "thirty", "forty", "fifty"]
+
+function clockMinutes(minutes: number): string {
+	if (!minutes) return ""
+	if (minutes < 10) return ` oh ${units[minutes]}`
+	if (minutes < 20) return ` ${units[minutes]}`
+	const ones = minutes % 10
+	return ` ${tens[Math.floor(minutes / 10)]}${ones ? ` ${units[ones]}` : ""}`
+}
+
+// Both engines can pause at the dots in a.m. Kokoro reads plain AM as the verb.
+// Work on one already segmented sentence so only a final dot can end it.
+export function spokenSentence(text: string, language: SpeechLanguage): string {
+	if (language !== "en") return text
+	return text.replace(
+		/(^|[^\w.:])(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])(?:\.\s*m\b\.?|m\b)/gi,
+		(
+			match: string,
+			prefix: string,
+			hour: string,
+			minutes: string | undefined,
+			half: string,
+			offset: number,
+		) => {
+			const end = match.endsWith(".") && /^[”’"')\]]*\s*$/.test(text.slice(offset + match.length))
+			return `${prefix}${units[Number(hour)]}${clockMinutes(Number(minutes ?? 0))} ${half.toUpperCase()} M${end ? "." : ""}`
+		},
+	)
+}

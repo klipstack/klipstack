@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { selectedVoice, minutesLeft, parseSpeechPrefs, speechLanguage } from "./speech"
+import {
+	spokenSentence,
+	selectedVoice,
+	minutesLeft,
+	parseSpeechPrefs,
+	speechLanguage,
+} from "./speech"
 
 describe("speechLanguage", () => {
 	it("takes the language extraction found, with or without a region", () => {
@@ -61,5 +67,19 @@ describe("speech engine", () => {
 		expect(selectedVoice(prefs, "en")).toBe("af_heart")
 		expect(selectedVoice({ ...prefs, engine: "pocket" }, "en")).toBe("pt_michael")
 		expect(selectedVoice({ ...prefs, engine: "pocket" }, "es")).toBe("pt_lola")
+	})
+})
+
+describe("spokenSentence", () => {
+	it("leaves Spanish clock times alone", () => {
+		expect(spokenSentence("A las 4 a.m. salimos.", "es")).toBe("A las 4 a.m. salimos.")
+	})
+
+	it("reads minutes between ten and nineteen", () => {
+		expect(spokenSentence("At 4:15 a.m.", "en")).toBe("At four fifteen A M.")
+	})
+
+	it("reads both digits in compound minutes", () => {
+		expect(spokenSentence("At 4:37 p.m.", "en")).toBe("At four thirty seven P M.")
 	})
 })
