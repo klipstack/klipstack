@@ -131,7 +131,8 @@ export default {
 		playFailed: "Couldn't play",
 		unavailable: "This build can't read aloud.",
 		about:
-			"Klipstack reads aloud on this iPhone, with Kokoro, an open voice model. Nothing leaves the phone, and it works offline. English and Spanish share most of the download.",
+			"Articles stay on this iPhone and play offline. Pocket TTS by Kyutai (CC BY 4.0, adapted for Core ML by FluidAudio) downloads each language separately. Kokoro shares its model across languages.",
+		useKokoro: "Use Kokoro instead of Pocket TTS",
 		deleteVoices: "Delete voices",
 		downloading: "Downloading… {{percent}}%",
 		download: "Download",

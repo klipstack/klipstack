@@ -53,7 +53,8 @@ enum SpeechFiles {
   }
 
   /// What a language needs: the model, its dictionaries and its voices.
-  static func pack(_ language: KokoroFrontend.Language) -> [Remote] {
+  static func pack(_ language: KokoroFrontend.Language, kokoro: Bool = true) -> [Remote] {
+    if !kokoro { return PocketPack.files(language) }
     let extra = language == .english ? [cmudict, g2pCheckpoint] : []
     return [model, lexicon(language)] + extra + Voices.all(language).map { voice($0.id) }
   }
@@ -107,7 +108,12 @@ enum Voices {
     let name: String
   }
 
-  static func all(_ language: KokoroFrontend.Language) -> [Voice] {
+  static func all(_ language: KokoroFrontend.Language, kokoro: Bool = true) -> [Voice] {
+    if !kokoro {
+      return [language == .english ? "alba" : "lola", "michael", "fantine", "anna"].map {
+        Voice(id: "pt_" + $0, name: $0.capitalized)
+      }
+    }
     switch language {
     case .english:
       return [
@@ -116,6 +122,80 @@ enum Voices {
       ]
     case .spanish:
       return [Voice(id: "ef_dora", name: "Dora"), Voice(id: "em_alex", name: "Alex")]
+    }
+  }
+}
+
+
+/// Core ML assets for FluidAudio. Keep its on-disk layout so initialization is offline.
+/// Sizes from the pinned Hugging Face tree, including the four selected voice snapshots.
+enum PocketPack {
+  static func files(_ language: KokoroFrontend.Language) -> [SpeechFiles.Remote] {
+    let base = "https://huggingface.co/FluidInference/pocket-tts-coreml/resolve/c2e998e269e4d4b51f74061faddb8450cd8f9a9a/"
+    let paths: [(String, Int64)]
+    switch language {
+    case .english:
+      paths = [
+        ("encoder_recover_pinv.bin", 131072),
+        ("v2.1/english_2026-10/cond_prefill.mlmodelc/analytics/coremldata.bin", 243),
+        ("v2.1/english_2026-10/cond_prefill.mlmodelc/coremldata.bin", 1151),
+        ("v2.1/english_2026-10/cond_prefill.mlmodelc/model.mil", 228664),
+        ("v2.1/english_2026-10/cond_prefill.mlmodelc/weights/weight.bin", 133237248),
+        ("v2.1/english_2026-10/constants_bin/alba.safetensors", 6244152),
+        ("v2.1/english_2026-10/constants_bin/anna.safetensors", 7620408),
+        ("v2.1/english_2026-10/constants_bin/bos_before_voice.bin", 4096),
+        ("v2.1/english_2026-10/constants_bin/bos_emb.bin", 128),
+        ("v2.1/english_2026-10/constants_bin/fantine.safetensors", 6440760),
+        ("v2.1/english_2026-10/constants_bin/michael.safetensors", 7128888),
+        ("v2.1/english_2026-10/constants_bin/speaker_proj_weight.bin", 131072),
+        ("v2.1/english_2026-10/constants_bin/text_embed_table.bin", 16388096),
+        ("v2.1/english_2026-10/constants_bin/tokenizer.model", 59339),
+        ("v2.1/english_2026-10/flow_decoder_fused.mlmodelc/analytics/coremldata.bin", 243),
+        ("v2.1/english_2026-10/flow_decoder_fused.mlmodelc/coremldata.bin", 413),
+        ("v2.1/english_2026-10/flow_decoder_fused.mlmodelc/model.mil", 332925),
+        ("v2.1/english_2026-10/flow_decoder_fused.mlmodelc/weights/weight.bin", 19012608),
+        ("v2.1/english_2026-10/flowlm_step.mlmodelc/analytics/coremldata.bin", 243),
+        ("v2.1/english_2026-10/flowlm_step.mlmodelc/coremldata.bin", 1191),
+        ("v2.1/english_2026-10/flowlm_step.mlmodelc/model.mil", 236886),
+        ("v2.1/english_2026-10/flowlm_step.mlmodelc/weights/weight.bin", 152186240),
+        ("v2.1/english_2026-10/mimi_decoder.mlmodelc/analytics/coremldata.bin", 243),
+        ("v2.1/english_2026-10/mimi_decoder.mlmodelc/coremldata.bin", 1777),
+        ("v2.1/english_2026-10/mimi_decoder.mlmodelc/metadata.json", 16844),
+        ("v2.1/english_2026-10/mimi_decoder.mlmodelc/model.mil", 107403),
+        ("v2.1/english_2026-10/mimi_decoder.mlmodelc/weights/weight.bin", 41768256),
+      ]
+    case .spanish:
+      paths = [
+        ("v2.1/spanish/cond_prefill.mlmodelc/analytics/coremldata.bin", 243),
+        ("v2.1/spanish/cond_prefill.mlmodelc/coremldata.bin", 1151),
+        ("v2.1/spanish/cond_prefill.mlmodelc/model.mil", 228662),
+        ("v2.1/spanish/cond_prefill.mlmodelc/weights/weight.bin", 133237248),
+        ("v2.1/spanish/constants_bin/anna.safetensors", 7816440),
+        ("v2.1/spanish/constants_bin/bos_before_voice.bin", 4096),
+        ("v2.1/spanish/constants_bin/bos_emb.bin", 128),
+        ("v2.1/spanish/constants_bin/fantine.safetensors", 6538488),
+        ("v2.1/spanish/constants_bin/lola.safetensors", 5948664),
+        ("v2.1/spanish/constants_bin/michael.safetensors", 7275768),
+        ("v2.1/spanish/constants_bin/text_embed_table.bin", 16388096),
+        ("v2.1/spanish/constants_bin/tokenizer.model", 60895),
+        ("v2.1/spanish/flow_decoder_fused.mlmodelc/analytics/coremldata.bin", 243),
+        ("v2.1/spanish/flow_decoder_fused.mlmodelc/coremldata.bin", 413),
+        ("v2.1/spanish/flow_decoder_fused.mlmodelc/model.mil", 333331),
+        ("v2.1/spanish/flow_decoder_fused.mlmodelc/weights/weight.bin", 19012608),
+        ("v2.1/spanish/flowlm_step.mlmodelc/analytics/coremldata.bin", 243),
+        ("v2.1/spanish/flowlm_step.mlmodelc/coremldata.bin", 1191),
+        ("v2.1/spanish/flowlm_step.mlmodelc/model.mil", 236884),
+        ("v2.1/spanish/flowlm_step.mlmodelc/weights/weight.bin", 152186240),
+        ("v2.1/spanish/mimi_decoder.mlmodelc/analytics/coremldata.bin", 243),
+        ("v2.1/spanish/mimi_decoder.mlmodelc/coremldata.bin", 1777),
+        ("v2.1/spanish/mimi_decoder.mlmodelc/metadata.json", 16844),
+        ("v2.1/spanish/mimi_decoder.mlmodelc/model.mil", 107404),
+        ("v2.1/spanish/mimi_decoder.mlmodelc/weights/weight.bin", 41768256),
+      ]
+
+    }
+    return paths.map { path, bytes in
+      SpeechFiles.Remote(name: "Models/pocket-tts/" + path, url: URL(string: base + path)!, bytes: bytes)
     }
   }
 }

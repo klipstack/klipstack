@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+ios=modules/klip-speech/ios
+swiftc -suppress-warnings "$ios"/Phonemes/*.swift \
+  "$ios"/Kokoro/{CMUDict,EnglishFallback,EnglishG2P,KokoroFrontend,SpeechFiles,SpeechStream}.swift \
+  test/speech.swift -o "$out/test"
+"$out/test"

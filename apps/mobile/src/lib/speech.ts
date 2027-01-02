@@ -54,9 +54,15 @@ export function speechLanguage(
 }
 
 export type SpeechPrefs = {
+	engine?: "kokoro" | "pocket"
+	pocketVoices?: Partial<Record<SpeechLanguage, string>>
 	/** Chosen voice per language; the first offered when unset. */
 	voices: Partial<Record<SpeechLanguage, string>>
 	speed: number
+}
+
+export function selectedVoice(prefs: SpeechPrefs, language: SpeechLanguage) {
+	return prefs.engine === "kokoro" ? prefs.voices[language] : prefs.pocketVoices?.[language]
 }
 
 export const DEFAULT_SPEECH_PREFS: SpeechPrefs = { voices: {}, speed: 1 }
@@ -65,13 +71,21 @@ export const DEFAULT_SPEECH_PREFS: SpeechPrefs = { voices: {}, speed: 1 }
 export function parseSpeechPrefs(raw: string | null | undefined): SpeechPrefs {
 	try {
 		const value = JSON.parse(raw ?? "") as Partial<SpeechPrefs> | null
+		const pocketVoices: SpeechPrefs["voices"] = {}
 		const voices: SpeechPrefs["voices"] = {}
 		for (const language of ["en", "es"] as const) {
+			const pocket = value?.pocketVoices?.[language]
+			if (typeof pocket === "string" && /^pt_[a-z]+$/.test(pocket)) pocketVoices[language] = pocket
 			const voice = value?.voices?.[language]
 			if (typeof voice === "string" && /^[a-z]{2}_[a-z]+$/.test(voice)) voices[language] = voice
 		}
 		const speed = SPEEDS.find((s) => s === value?.speed) ?? DEFAULT_SPEECH_PREFS.speed
-		return { voices, speed }
+		return {
+			voices,
+			speed,
+			...(value?.engine === "kokoro" ? { engine: "kokoro" as const } : {}),
+			...(Object.keys(pocketVoices).length ? { pocketVoices } : {}),
+		}
 	} catch {
 		return DEFAULT_SPEECH_PREFS
 	}

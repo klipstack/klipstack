@@ -47,7 +47,7 @@ describe("reading aloud", () => {
 		expect(listenStatus(state, 1)).toEqual({ kind: "downloading", received: 400, total: 1000 })
 		expect(effects).toEqual([
 			{ type: "confirmDownload", language: "en", bytes: 1000 },
-			{ type: "download", language: "en" },
+			{ type: "download", language: "en", kokoro: true },
 		])
 		const next = run(state, { type: "downloaded" }, { type: "sentences", list, start: 1 })
 		expect(next.effects).toEqual([
@@ -215,4 +215,9 @@ describe("reading aloud", () => {
 		const taken = run(playing, { type: "taken" }).state
 		expect(run(taken, { type: "state", state: "playing", error: null }).effects).toEqual([])
 	})
+})
+
+it("downloads the Pocket pack for the voice that prompted for consent", () => {
+	const result = run(OFF, { ...startNew, voice: "pt_alba" }, { type: "download" })
+	expect(result.effects.at(-1)).toEqual({ type: "download", language: "en", kokoro: false })
 })

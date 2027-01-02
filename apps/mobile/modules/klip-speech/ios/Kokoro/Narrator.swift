@@ -43,7 +43,7 @@ final class Narrator {
   /// Bumped on every start, seek and stop: callbacks from older audio are ignored.
   private var generation = 0
   private var next = 0
-  /// Sentences scheduled to play, in order; the first is playing.
+  /// Buffers scheduled to play, in order; the first is playing.
   private var queued: [Int] = []
   private var rendered = false
   private var rendering: Task<Void, Never>?
@@ -131,6 +131,7 @@ final class Narrator {
     stopPlayback()
     let run = generation
     next = index
+    current = nil
     guard startAudio() else { return }
     player.play()
     set(.loading)
@@ -164,7 +165,7 @@ final class Narrator {
   private func fill(_ run: Int) async {
     guard let script else { return }
     while run == generation, next < script.sentences.count {
-      if queued.count >= ahead {
+      if Set(queued).count >= ahead {
         await withCheckedContinuation { room = $0 }
         continue
       }
@@ -173,6 +174,23 @@ final class Narrator {
       let samples: [Float]
       let began = Date()
       do {
+        if script.voice.hasPrefix("pt_") {
+          let stream = try await engine.stream(script.sentences[index], voice: script.voice)
+          var buffers = SpeechStream(generation: run)
+          for try await frame in stream {
+            guard generation == run else { return }
+            if let chunk = buffers.append(frame.samples, generation: generation) {
+              schedule(chunk, pause: 0, index: index, run: run)
+            }
+          }
+          guard generation == run else { return }
+          let tail = buffers.finish(generation: generation) ?? []
+          let pause = script.pauses[safe: index] ?? 0.3
+          if !tail.isEmpty || pause > 0 {
+            schedule(tail, pause: pause, index: index, run: run)
+          }
+          continue
+        }
         samples = try await engine.render(
           script.sentences[index], language: script.language, voice: script.voice)
         // How much faster than real time the phone renders: under 1 and reading stalls.
@@ -201,7 +219,9 @@ final class Narrator {
       let channel = buffer.floatChannelData?[0]
     else { return }
     buffer.frameLength = frames
-    samples.withUnsafeBufferPointer { channel.update(from: $0.baseAddress!, count: samples.count) }
+    if !samples.isEmpty {
+      samples.withUnsafeBufferPointer { channel.update(from: $0.baseAddress!, count: samples.count) }
+    }
     (channel + samples.count).update(repeating: 0, count: silence)
     let wasEmpty = queued.isEmpty
     queued.append(index)
@@ -216,7 +236,7 @@ final class Narrator {
     queued.removeFirst()
     openRoom()
     if let upcoming = queued.first {
-      reading(upcoming)
+      if upcoming != index { reading(upcoming) }
     } else if rendered {
       finish()
     } else if state == .playing {
@@ -226,8 +246,8 @@ final class Narrator {
   }
 
   private func reading(_ index: Int) {
+    if current != index { onSentence?(index) }
     current = index
-    onSentence?(index)
     if state == .loading { set(.playing) } else { updateNowPlaying() }
   }
 

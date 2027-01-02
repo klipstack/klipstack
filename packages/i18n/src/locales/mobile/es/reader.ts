@@ -120,7 +120,8 @@ export default {
 		playFailed: "No se pudo reproducir",
 		unavailable: "Esta versión de la app no puede leer en voz alta.",
 		about:
-			"Klipstack lee en voz alta en este iPhone, con Kokoro, un modelo de voz abierto. Nada sale del teléfono y funciona sin conexión. El inglés y el español comparten la mayor parte de la descarga.",
+			"Los artículos se leen en este iPhone sin conexión. Pocket TTS de Kyutai (CC BY 4.0, adaptado para Core ML por FluidAudio) descarga cada idioma por separado. Kokoro comparte el modelo entre idiomas.",
+		useKokoro: "Usar Kokoro en lugar de Pocket TTS",
 		deleteVoices: "Eliminar voces",
 		downloading: "Descargando… {{percent}}%",
 		download: "Descargar",

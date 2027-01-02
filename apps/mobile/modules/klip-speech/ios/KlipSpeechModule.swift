@@ -20,23 +20,23 @@ public class KlipSpeechModule: Module {
     }
 
     /// Each language: whether its files are here, how many bytes are missing, its voices.
-    AsyncFunction("languages") { () -> [[String: Any]] in
+    AsyncFunction("languages") { (kokoro: Bool) -> [[String: Any]] in
       [KokoroFrontend.Language.english, .spanish].map { language in
-        let files = SpeechFiles.pack(language)
+        let files = SpeechFiles.pack(language, kokoro: kokoro)
         let missing = Downloader.missing(files)
         return [
           "language": language.rawValue,
           "installed": missing == 0,
           "missingBytes": missing,
           "totalBytes": files.reduce(0) { $0 + $1.bytes },
-          "voices": Voices.all(language).map { ["id": $0.id, "name": $0.name] },
+          "voices": Voices.all(language, kokoro: kokoro).map { ["id": $0.id, "name": $0.name] },
         ]
       }
     }
 
-    AsyncFunction("download") { (code: String) async throws in
+    AsyncFunction("download") { (code: String, kokoro: Bool) async throws in
       let language = try Self.language(code)
-      try await self.downloader.download(SpeechFiles.pack(language)) { [weak self] received, total in
+      try await self.downloader.download(SpeechFiles.pack(language, kokoro: kokoro)) { [weak self] received, total in
         self?.sendEvent(
           "onDownload", ["language": code, "received": received, "total": total])
       }
@@ -47,13 +47,13 @@ public class KlipSpeechModule: Module {
     }
 
     /// Deletes a language's dictionary and voices, and the model once no language is left.
-    AsyncFunction("remove") { (code: String) async throws in
+    AsyncFunction("remove") { (code: String, kokoro: Bool) async throws in
       let language = try Self.language(code)
       await MainActor.run { Narrator.shared.stop() }
-      var files = [SpeechFiles.lexicon(language)] + Voices.all(language).map { SpeechFiles.voice($0.id) }
+      var files = SpeechFiles.pack(language, kokoro: kokoro)
       let others = [KokoroFrontend.Language.english, .spanish].filter { $0 != language }
-      if !others.contains(where: { SpeechFiles.has(SpeechFiles.lexicon($0)) }) {
-        files.append(SpeechFiles.model)
+      if kokoro && others.contains(where: { SpeechFiles.has(SpeechFiles.lexicon($0)) }) {
+        files.removeAll { $0.name == SpeechFiles.model.name }
       }
       for file in files { try? FileManager.default.removeItem(at: SpeechFiles.local(file)) }
     }
@@ -67,7 +67,9 @@ public class KlipSpeechModule: Module {
         title: options.title,
         artist: options.artist)
       guard !script.sentences.isEmpty else { return }
-      guard Downloader.missing(SpeechFiles.pack(script.language)) == 0 else {
+      let kokoro = !script.voice.hasPrefix("pt_")
+      guard Voices.all(script.language, kokoro: kokoro).contains(where: { $0.id == script.voice }),
+        Downloader.missing(SpeechFiles.pack(script.language, kokoro: kokoro)) == 0 else {
         throw TTSError.processingFailed("The \(options.language) voices aren't downloaded")
       }
       try await Narrator.shared.speak(script, from: options.start, rate: Float(options.rate))
