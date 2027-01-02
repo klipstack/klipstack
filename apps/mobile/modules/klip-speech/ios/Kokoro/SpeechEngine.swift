@@ -1,9 +1,14 @@
 import Foundation
+import struct FluidAudio.AppLogger
+import class FluidAudio.PocketTtsManager
+import enum FluidAudio.PocketTtsLanguage
+import struct FluidAudio.PocketTtsSynthesizer
 
 /// Text in, samples out. Loads the model, a language's dictionaries and a voice on first use and
 /// keeps them. The model runs on a queue of its own: it holds a thread for up to a second or two.
 actor SpeechEngine {
   private let queue = DispatchQueue(label: "com.klipstack.speech.kokoro", qos: .userInitiated)
+  private var pocket: PocketTtsManager?
   private var vocab: KokoroAneVocab?
   private var model: KokoroModel?
   private var frontends: [KokoroFrontend.Language: KokoroFrontend] = [:]
@@ -13,9 +18,31 @@ actor SpeechEngine {
 
   /// Loads what `language` and `voice` need, so the first sentence doesn't wait for it.
   func prepare(language: KokoroFrontend.Language, voice: String) async throws {
+    if voice.hasPrefix("pt_") {
+      let lang: PocketTtsLanguage = language == .english ? .english : .spanish
+      if pocket?.language == lang { return }
+      unload()
+      let started = epoch
+      // Never log article text. GPU inference is unavailable with the screen locked.
+      FluidAudio.AppLogger.minimumLevel = .warning
+      FluidAudio.AppLogger.mirrorsToConsole = false
+      let manager = try PocketTtsManager(
+        language: lang, directory: SpeechFiles.directory, computeUnits: .uniform(.cpuOnly))
+      try await manager.initialize()
+      pocket = try keep(manager, loadedIn: started)
+      return
+    }
+    if pocket != nil { unload() }
     _ = try await frontend(language)
     _ = try await pack(voice)
     _ = try await kokoro()
+  }
+
+  func stream(_ text: String, voice: String) async throws
+    -> AsyncThrowingStream<PocketTtsSynthesizer.AudioFrame, Error>
+  {
+    guard let pocket else { throw CancellationError() }
+    return try await pocket.synthesizeStreaming(text: text, voice: String(voice.dropFirst(3)))
   }
 
   /// `text` spoken, at Kokoro's normal speed; empty when there's nothing in it to say.
@@ -37,6 +64,7 @@ actor SpeechEngine {
   /// Frees the model and dictionaries (hundreds of MB); the next sentence loads them again.
   func unload() {
     epoch += 1
+    pocket = nil
     model = nil
     frontends = [:]
     voices = [:]

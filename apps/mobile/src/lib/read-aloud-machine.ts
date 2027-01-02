@@ -50,7 +50,7 @@ export type ReadAloudEvent =
 /** What a transition asks of the world, in order. */
 export type ReadAloudEffect =
 	| { type: "confirmDownload"; language: SpeechLanguage; bytes: number }
-	| { type: "download"; language: SpeechLanguage }
+	| { type: "download"; language: SpeechLanguage; kokoro: boolean }
 	| { type: "askSentences"; language: SpeechLanguage }
 	| ({ type: "speak"; sentences: string[]; pauses: number[]; start: number } & Voice)
 	/** Marks the sentence read on the page; null clears it. */
@@ -103,7 +103,13 @@ export function transition(state: ReadAloud, event: ReadAloudEvent): Step {
 							received: 0,
 							total: state.bytes,
 						},
-						effects: [{ type: "download", language: state.language }],
+						effects: [
+							{
+								type: "download",
+								language: state.language,
+								kokoro: !state.voice.startsWith("pt_"),
+							},
+						],
 					}
 				case "cancel":
 				case "close":

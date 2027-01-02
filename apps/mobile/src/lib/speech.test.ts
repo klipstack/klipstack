@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { minutesLeft, parseSpeechPrefs, speechLanguage } from "./speech"
+import { selectedVoice, minutesLeft, parseSpeechPrefs, speechLanguage } from "./speech"
 
 describe("speechLanguage", () => {
 	it("takes the language extraction found, with or without a region", () => {
@@ -45,5 +45,21 @@ describe("minutesLeft", () => {
 		expect(minutesLeft(sentences, 0, 1)).toBe(2)
 		expect(minutesLeft(sentences, 1, 1)).toBe(1)
 		expect(minutesLeft(sentences, 2, 1)).toBe(0)
+	})
+})
+
+describe("speech engine", () => {
+	it("defaults existing readers to Pocket without losing their Kokoro voice", () => {
+		const prefs = parseSpeechPrefs('{"voices":{"en":"af_bella"},"speed":1.5}')
+		expect(selectedVoice(prefs, "en")).toBeUndefined()
+		expect(selectedVoice({ ...prefs, engine: "kokoro" }, "en")).toBe("af_bella")
+	})
+	it("keeps the engine and each language's Pocket voice separate", () => {
+		const prefs = parseSpeechPrefs(
+			'{"engine":"kokoro","pocketVoices":{"en":"pt_michael","es":"pt_lola"},"voices":{"en":"af_heart"}}',
+		)
+		expect(selectedVoice(prefs, "en")).toBe("af_heart")
+		expect(selectedVoice({ ...prefs, engine: "pocket" }, "en")).toBe("pt_michael")
+		expect(selectedVoice({ ...prefs, engine: "pocket" }, "es")).toBe("pt_lola")
 	})
 })

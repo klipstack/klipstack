@@ -5,7 +5,7 @@ export type SpeechLanguage = "en" | "es"
 
 export type Voice = { id: string; name: string }
 
-/** A language's download: Kokoro's model (shared), a pronunciation dictionary, its voices. */
+/** A language's download: the selected engine and its voices. */
 export type LanguagePack = {
 	language: SpeechLanguage
 	installed: boolean
@@ -39,10 +39,10 @@ type Events = {
 }
 
 declare class KlipSpeech extends NativeModule<Events> {
-	languages(): Promise<LanguagePack[]>
-	download(language: SpeechLanguage): Promise<void>
+	languages(kokoro: boolean): Promise<LanguagePack[]>
+	download(language: SpeechLanguage, kokoro: boolean): Promise<void>
 	cancelDownload(): Promise<void>
-	remove(language: SpeechLanguage): Promise<void>
+	remove(language: SpeechLanguage, kokoro: boolean): Promise<void>
 	speak(options: SpeakOptions): Promise<void>
 	pause(): Promise<void>
 	resume(): Promise<void>

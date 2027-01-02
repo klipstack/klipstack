@@ -1,10 +1,28 @@
 # klip-speech
 
-Reads articles aloud on the iPhone, offline, with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
-(Apache-2.0), an open model: free to run and private, and it sounded clearly better than
-Apple's premium voices. The web app doesn't read aloud.
+The iPhone reads offline with [Pocket TTS by Kyutai](https://huggingface.co/kyutai/pocket-tts)
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), converted to
+[Core ML by FluidInference](https://huggingface.co/FluidInference/pocket-tts-coreml).
+The web app doesn't read aloud.
 
-## How it works
+## Pocket TTS
+
+The app downloads about 391 MB per language, including four voice snapshots.
+English starts with Alba and Spanish with Lola. Both also offer Michael, Fantine and Anna.
+The Swift package revision in the podspec and the model revision in `PocketPack` go together.
+Keep the cache layout and exact byte counts in sync with the package to prevent secondary downloads.
+The app uses the October 2026 English checkpoint and the six-layer Spanish checkpoint.
+It uses only preset voices. FluidAudio logging is restricted to warnings and above to keep
+article text out of logs.
+
+`SpeechEngine` keeps one language in memory. All Core ML stages run on the CPU for locked-screen
+playback. `Narrator` schedules 160 ms of audio at a time and marks the sentence once, regardless
+of how many buffers it takes. Seeking cancels the stream and invalidates its queued buffers.
+
+## Kokoro fallback
+
+Account → Voices can switch back to [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
+(Apache-2.0). Each engine keeps its own downloads and voice choices. Playback speed is shared.
 
 1. **Text to phonemes** (`ios/Kokoro/KokoroFrontend.swift`), per sentence:
    - English: numbers spelled out (`EnglishTextNormalizer`), then Kokoro's own pronunciation
@@ -34,6 +52,7 @@ The app side: `src/lib/read-aloud.ts` (the reader's hook, which runs the phases 
 
 | What | From | License |
 |---|---|---|
+| [FluidAudio](https://github.com/FluidInference/FluidAudio) Swift package | Pocket TTS inference | Apache-2.0 |
 | `ios/Phonemes/*.swift`, except `Support.swift` | [FluidAudio](https://github.com/FluidInference/FluidAudio) at `762baf6` (2026-09-25) | Apache-2.0, `ios/Phonemes/LICENSE-FluidAudio` |
 | `us_lexicon_cache.json`, `es_lexicon_cache.json` (downloaded) | [FluidInference/kokoro-82m-coreml](https://huggingface.co/FluidInference/kokoro-82m-coreml), from Misaki and ipa-dict | Apache-2.0; ipa-dict MIT |
 | ONNX Runtime 1.30.0 (`ios/onnxruntime/KlipOnnxRuntime.podspec`) | the [Microsoft.ML.OnnxRuntime](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.30.0) NuGet package's `onnxruntime.xcframework`, signed by Microsoft, sha256 pinned | MIT |
@@ -57,3 +76,8 @@ source only that host served. The podspec lives below `ios/` so Expo's autolinki
 it as a local pod (which skips the download); `app.json` adds it to the Podfile through
 expo-build-properties' `extraPods`. To change the version, change it in both podspecs and replace
 the sha256 with the new package's (`shasum -a 256` of the `.nupkg`).
+
+## Native checks
+
+Run `scripts/test-speech` from `apps/mobile` on a Mac with Xcode. It checks pack membership,
+engine isolation, frame grouping, final partial buffers and cancellation after a seek.

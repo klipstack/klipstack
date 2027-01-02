@@ -13,7 +13,7 @@ import {
 	transition,
 } from "./read-aloud-machine"
 import { loadSpeechPrefs, saveSpeechPrefs } from "./reader-files"
-import { formatBytes, nextSpeed, speechLanguage } from "./speech"
+import { formatBytes, selectedVoice, nextSpeed, speechLanguage } from "./speech"
 
 /**
  * Who plays: one reader (or the voices screen's sample) at a time. Taking over tells the one
@@ -94,7 +94,7 @@ export function useReadAloud({
 				)
 				return
 			case "download":
-				speech!.download(effect.language).then(
+				speech!.download(effect.language, effect.kokoro).then(
 					() => send({ type: "downloaded" }),
 					(e: unknown) => send({ type: "downloadFailed", message: errorMessage(e) }),
 				)
@@ -175,9 +175,12 @@ export function useReadAloud({
 			Alert.alert(t("reader.readAloud.cantTitle"), t("reader.readAloud.cantMessage"))
 			return
 		}
-		const pack = (await speech.languages()).find((p) => p.language === language)
+		const prefs = loadSpeechPrefs()
+		const pack = (await speech.languages(prefs.engine === "kokoro")).find(
+			(p) => p.language === language,
+		)
 		if (!pack) return
-		const chosen = loadSpeechPrefs().voices[language]
+		const chosen = selectedVoice(prefs, language)
 		const voice = pack.voices.some((v) => v.id === chosen) ? chosen! : pack.voices[0]!.id
 		send({ type: "start", language, voice, installed: pack.installed, bytes: pack.missingBytes })
 	}

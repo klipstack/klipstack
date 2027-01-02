@@ -3,6 +3,7 @@ import { SymbolView } from "expo-symbols"
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
 	ActivityIndicator,
+	Switch,
 	Alert,
 	Pressable,
 	ScrollView,
@@ -13,7 +14,7 @@ import {
 import { errorMessage, t } from "@/lib/i18n"
 import { claimSpeech, ownsSpeech, releaseSpeech } from "@/lib/read-aloud"
 import { loadSpeechPrefs, saveSpeechPrefs } from "@/lib/reader-files"
-import { formatBytes } from "@/lib/speech"
+import { formatBytes, selectedVoice } from "@/lib/speech"
 import { type Colors, useColors } from "@/lib/theme"
 import { type LanguagePack, type SpeechLanguage, speech } from "../../modules/klip-speech"
 
@@ -23,8 +24,7 @@ const SAMPLES: Record<SpeechLanguage, string> = {
 }
 
 /**
- * The voices for reading aloud: each language's download (Kokoro's model, which languages share,
- * a pronunciation dictionary and its voices), the voice chosen for it, and a sample of each.
+ * The voices for reading aloud: each language's download, the voice chosen for it, and a sample of each.
  */
 export default function Voices() {
 	const colors = useColors()
@@ -40,9 +40,10 @@ export default function Voices() {
 	// The sample playing is ours: a reader reading aloud stops for it.
 	const [me] = useState(() => ({ release: () => {} }))
 
+	const kokoro = prefs.engine === "kokoro"
 	const refresh = useCallback(() => {
-		void speech?.languages().then(setPacks)
-	}, [])
+		void speech?.languages(kokoro).then(setPacks)
+	}, [kokoro])
 
 	useEffect(() => {
 		refresh()
@@ -63,7 +64,7 @@ export default function Voices() {
 		setDownloading({ language: pack.language, received: 0, total: pack.missingBytes })
 		active.current = true
 		try {
-			await speech.download(pack.language)
+			await speech.download(pack.language, kokoro)
 		} catch (e) {
 			Alert.alert(t("reader.voices.downloadStopped"), errorMessage(e))
 		} finally {
@@ -82,14 +83,15 @@ export default function Voices() {
 				{
 					text: t("common.actions.delete"),
 					style: "destructive",
-					onPress: () => void speech?.remove(pack.language).then(refresh),
+					onPress: () => void speech?.remove(pack.language, kokoro).then(refresh),
 				},
 			],
 		)
 	}
 
 	function choose(language: SpeechLanguage, voice: string) {
-		const next = { ...prefs, voices: { ...prefs.voices, [language]: voice } }
+		const key = kokoro ? "voices" : "pocketVoices"
+		const next = { ...prefs, [key]: { ...prefs[key], [language]: voice } }
 		setPrefs(next)
 		saveSpeechPrefs(next)
 		claimSpeech(me)
@@ -114,6 +116,28 @@ export default function Voices() {
 			contentInsetAdjustmentBehavior="automatic"
 		>
 			<Stack.Screen options={{ title: t("reader.voices.title") }} />
+			{speech && (
+				<View style={[styles.card, styles.row, { backgroundColor: colors.muted }]}>
+					<Text style={[styles.label, styles.grow, { color: colors.fg }]}>
+						{t("reader.voices.useKokoro")}
+					</Text>
+					<Switch
+						accessibilityLabel={t("reader.voices.useKokoro")}
+						disabled={!!downloading || !packs}
+						value={kokoro}
+						onValueChange={(enabled) => {
+							if (ownsSpeech(me)) void speech?.stop()
+							const next = {
+								...loadSpeechPrefs(),
+								engine: enabled ? ("kokoro" as const) : ("pocket" as const),
+							}
+							saveSpeechPrefs(next)
+							setPacks(null)
+							setPrefs(next)
+						}}
+					/>
+				</View>
+			)}
 			{!speech ? (
 				<Text style={[styles.note, { color: colors.mutedFg }]}>
 					{t("reader.voices.unavailable")}
@@ -125,7 +149,7 @@ export default function Voices() {
 					<Language
 						key={pack.language}
 						pack={pack}
-						chosen={prefs.voices[pack.language] ?? pack.voices[0]?.id}
+						chosen={selectedVoice(prefs, pack.language) ?? pack.voices[0]?.id}
 						downloading={downloading?.language === pack.language ? downloading : null}
 						busy={downloading !== null}
 						onDownload={() => void download(pack)}
